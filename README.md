@@ -34,15 +34,17 @@ platforms and languages implement the same import flow.
 <img src="apps/vault/public/mailport-document.png" width="96" height="96" align="right" alt="MailPort export document icon">
 
 On macOS, the [Mailspring preview](integrations/mailspring/README.md#direct-import-on-mac)
-can link directly to MailPort. Start the preview, choose **Link email app** in
-MailPort, select the accounts, and compare the request code before approving.
-Enter the transfer code in Mailspring to finish importing.
+can import selected accounts directly. In the paired Mac builds, select your
+accounts in Vault, choose **Send to Mailspring**, review the selection and
+approve with Touch ID or your Mac password. MailPort reports each save and
+flags accounts that need provider sign-in. The regular development checkout
+still requires the request and transfer codes.
 
 The encrypted file flow also works with compatible receivers:
 
 1. **Start in the receiving app.** Choose **Import from MailPort** to create a
    `.mailport-request` file.
-2. **Export from MailPort Vault.** Select the accounts, click **Export**, then
+2. **Export from MailPort Vault.** Select the accounts, click **Export file**, then
    **Open import file**. Compare the request codes in both apps. If they match,
    click **Codes match · Save** to create the encrypted `.mailport` file.
 3. **Finish in the receiving app.** Open the saved `.mailport` file, compare
@@ -80,9 +82,9 @@ shown in both apps let you verify the request and export. The transfer works
 offline between the two apps.
 
 The direct handoff preview uses a local socket on macOS and requires user
-approval. Its default development build does not verify the receiving app's
-code signature. A build can pin a receiver signing requirement for identity
-verification, as described in the [Mailspring guide](integrations/mailspring/README.md#direct-import-on-mac).
+approval. The paired builds check both running apps against signing requirements
+before using the code-free route. The default development checkout uses
+manual comparison. See the [Mailspring guide](integrations/mailspring/README.md#direct-import-on-mac).
 
 For account avatars, the vault may request an image from Gravatar using a hash
 of the email address. Gravatar receives that hash and the network request;
@@ -119,7 +121,9 @@ wrong-recipient handling, retry, expiry, and replay. The Mailspring and
 Thunderbird previews exercise the same file protocol and save synthetic
 accounts using each client's credential store. Two test mailboxes also synced,
 received, and sent mail through the macOS Mailspring preview using the file
-flow. The direct handoff has been checked with synthetic accounts. See the
+flow. The earlier code-based direct flow also worked with two test mailboxes.
+The local paired Mac preview passed direct import, cancellation, retry and
+restart checks. See the
 [Mailspring results](docs/validation/mailspring-preview.md) and
 [Thunderbird feasibility notes](docs/validation/thunderbird-feasibility.md)
 for the verified behavior and remaining work.
