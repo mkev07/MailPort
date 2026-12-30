@@ -19,6 +19,48 @@ permissions:
   contents: read
 
 jobs:
+  macos-recovery:
+    runs-on: macos-14
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Prepare pinned preview and synthetic sender
+        run: |
+          git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+          git config --global --add url.https://github.com/.insteadOf git@github.com:
+          checkout="$RUNNER_TEMP/mailspring-preview"
+          git init "$checkout"
+          git -C "$checkout" fetch --depth=1 https://github.com/Foundry376/Mailspring.git 0635d327398c8d97255660ae7b0011bf1e3fe4df
+          git -C "$checkout" checkout --detach FETCH_HEAD
+          npm ci
+          node integrations/mailspring/prepare-preview.mjs "$checkout"
+          cargo build --locked -p mailport-core --example compatibility
+      - name: Install and typecheck Mailspring preview
+        working-directory: ${{ runner.temp }}/mailspring-preview
+        run: |
+          npx --yes --package npm@10.9.8 -c 'npm ci --no-audit'
+          test -x app/mailsync
+          test -f app/internal_packages/onboarding/lib/page-mailport-import.tsx
+          test -f app/internal_packages/onboarding/lib/mailport-sdk.cjs
+          npm run typecheck
+      - name: Run disposable verified and file import recovery scenarios
+        run: |
+          checkout="$RUNNER_TEMP/mailspring-preview"
+          for scenario in verified success provider-sign-in write-error crash-before crash-after legacy-orphan credential-conflict credential-race; do
+            node integrations/mailspring/check-import-ui.cjs "$checkout" "$scenario"
+          done
+
   windows-recovery:
     runs-on: windows-2022
     timeout-minutes: 25
