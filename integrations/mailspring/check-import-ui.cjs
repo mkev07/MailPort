@@ -47,8 +47,22 @@ delete env.MAILPORT_PREVIEW;
 let attempt = 0;
 let app;
 const rendererErrors = [];
+const observedWindows = new WeakSet();
+let dialogError;
 
 function observeWindow(page) {
+  if (observedWindows.has(page)) return;
+  observedWindows.add(page);
+  page.on('dialog', dialog => {
+    // Match Playwright's default responses, but handle Electron closing the
+    // dialog before Chromium receives the response during startup or shutdown.
+    const response = dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss();
+    void response.catch(error => {
+      if (!/Page\.handleJavaScriptDialog.*No dialog is showing/.test(error.message)) {
+        dialogError ??= error;
+      }
+    });
+  });
   const capture = message => {
     rendererErrors.push(String(message).slice(0, 1500));
     if (rendererErrors.length > 10) rendererErrors.shift();
@@ -467,6 +481,7 @@ async function closePreview() {
 main().catch(error => { console.error(error.message); process.exitCode = 1; }).finally(async () => {
   try {
     await closePreview();
+    if (dialogError) throw dialogError;
   } finally {
     fs.rmSync(profile, { recursive: true, force: true });
   }
