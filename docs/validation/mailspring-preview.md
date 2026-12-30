@@ -5,6 +5,29 @@ The local synthetic preview targets Mailspring commit
 [setup instructions](../../integrations/mailspring/README.md) explain how to
 prepare a separate checkout and run the tests.
 
+## Paired Mac preview, 2026-12-30
+
+The two locally signed apps launched in visible windows. The running Vault
+and receiver each matched the expected macOS signing requirement over their
+Unix sockets. The opposite requirement failed for each. An unrelated local
+process received neither a request nor a focus acknowledgement.
+
+The `verified` UI test uses the receiver transport with a temporary verifier
+pinned to the test process and the actual Mailspring onboarding renderer.
+A first run closed before the expected frame. A diagnostic run and two
+consecutive unmodified runs passed. A fresh checkout of the pinned commit also
+passed the patched type-check and verified import. The returned outcomes matched the selected
+order, the password account's encrypted credentials were read back, the OAuth
+account required sign-in, and no code form appeared. File import, provider
+sign-in handling and failed-write recovery passed in isolated profiles.
+
+At this stage, live Touch ID approval, cold launch and receipt visibility
+were pending. Later owner tests are recorded below. A saved record alone says nothing about IMAP or SMTP
+connectivity. On 2026-12-08 the project owner confirmed two live test mailboxes
+sent and received using the preceding code-based direct import.
+
+## Earlier transfers and persistence
+
 An earlier manual Vault-to-Mailspring transfer of two synthetic accounts
 verified both comparison codes, macOS approval, selection, secure credential
 read-back, cancellation of file dialogs and rejection of an expired request.
@@ -108,3 +131,57 @@ node integrations/thunderbird/local-mail/run.mjs /path/to/Thunderbird mailport-m
 
 Power loss, broader live provider compatibility, live OAuth sign-in,
 distribution and independent security review remain unverified.
+
+## Explicit pairing routes
+
+Luna traced both entry points. Mailspring’s original **Open MailPort** action
+used the manual endpoint regardless of Vault launch state. Its verified
+invitation uses a separate channel. In Vault the previous link command could
+fall through to manual pairing when no verified receiver was found, and could
+report success while another request was pending. The screenshot does not
+identify the initiating action. The earlier disconnect remains unresolved.
+
+The updated Vault requests verified or manual mode explicitly. Verified
+linking observes readiness from its own connection. It reports an unavailable
+or untrusted receiver without opening a manual link. The manual panel is
+labeled and cancelling returns to the destination chooser with the selection.
+The source patch labels Mailspring’s manual entry **Pair with MailPort using codes**.
+
+On Mac, the new duplicate and pending-request Rust regression passed. The
+workspace tests, frontend build and format compatibility checks passed.
+Synthetic Mailspring verified transport returned saved and pending OAuth
+outcomes in selection order, and the two-account encrypted file check passed.
+Those receiver checks used the prepared preview at `0635d327`. The updated
+Vault bundle was built and development-signed against the existing signed
+Mailspring preview and opened visibly. The Mailspring label is in the source
+patch and needs a receiver rebuild. The owner test results follow below.
+
+The first owner retry ran in an older Vault process that macOS had kept open.
+After quitting that process and verifying the rebuilt Vault had a visible
+window, the owner confirmed the retry worked. The owner tested the receipt, persistence and cancellation next.
+
+Owner screenshots then confirmed the Vault's **Import complete** receipt showed
+two saved rows and both accounts appeared in Mailspring. The screenshots do not
+establish restart persistence or mail connectivity.
+
+The owner quit and reopened Mailspring and confirmed both imported accounts
+remained, with no duplicates. The owner checked warm launch and declined approval next.
+
+With Mailspring already running, the owner reached native approval and
+cancelled. Vault returned to the selection without feedback. The updated Vault
+now shows **Transfer cancelled**, keeps the selection, and offers **Try again**
+when the verified receiver is available. The owner confirmed the cancellation
+status and reported that the Mailspring account list was unchanged. The owner then confirmed that retrying with
+Mailspring open showed **Import complete**. The separate completion notification
+and its **View** action have yet to be verified on this build.
+
+### Milestone 1 completion checks
+
+Rust regression tests cover a receiver that becomes ready after transient
+startup failures, exhaustion followed by a fresh attempt, an immediate stop
+on a peer verification failure, and duplicate or pending links. A browser
+check of the Vault frontend supplied a synthetic completed receipt, collapsed
+the Transfer sidebar and clicked **View** on the completion notification. The
+sidebar reopened with the same receipt. This check simulated the native bridge.
+The owner separately verified cold and warm Mac transfers, cancellation and
+restart persistence with the signed local preview pair.

@@ -45,14 +45,14 @@ index f614729..00bbc90 100644
    'initial-preferences': InitialPreferencesPage,
    'initial-subscription': InitialSubscriptionPage,
 diff --git a/app/internal_packages/onboarding/lib/onboarding-store.ts b/app/internal_packages/onboarding/lib/onboarding-store.ts
-index b42d208..86c09d1 100644
+index b42d208..aefec10 100644
 --- a/app/internal_packages/onboarding/lib/onboarding-store.ts
 +++ b/app/internal_packages/onboarding/lib/onboarding-store.ts
 @@ -17,6 +17,7 @@ class OnboardingStore extends MailspringStore {
    _pageStack: string[];
    // Cleared by any later setAccount, such as submitting the form or going back.
    _confirmServers = false;
-+  private mailPortLinkPending = false;
++  private mailPortLinkPending: string | null = null;
    _rejectedCertificates: RejectedCertificate[] = [];
  
    constructor() {
@@ -73,8 +73,8 @@ index b42d208..86c09d1 100644
        this._pageStack = ['welcome'];
      }
 +    if (AppEnv.config.isMailPortPreview()) {
-+      ipcRenderer.on('mailport-link-invitation', () => {
-+        this.mailPortLinkPending = true;
++      ipcRenderer.on('mailport-link-invitation', (_event, token?: string) => {
++        this.mailPortLinkPending = token || 'manual';
 +        if (this.page() !== 'mailport-import') this._onMoveToPage('mailport-import');
 +      });
 +    }
@@ -82,7 +82,7 @@ index b42d208..86c09d1 100644
 +
 +  takeMailPortLink() {
 +    const pending = this.mailPortLinkPending;
-+    this.mailPortLinkPending = false;
++    this.mailPortLinkPending = null;
 +    return pending;
    }
  
@@ -289,7 +289,7 @@ index 19c4c20..9941c9a 100644
      if (!this.settings || _.isEmpty(this.settings)) {
        throw new Error('this.settings is empty');
 diff --git a/app/src/browser/main.js b/app/src/browser/main.js
-index edaad0a..a9cc631 100644
+index edaad0a..e4c8a70 100644
 --- a/app/src/browser/main.js
 +++ b/app/src/browser/main.js
 @@ -113,6 +113,7 @@ const declareOptions = argv => {
@@ -300,9 +300,19 @@ index edaad0a..a9cc631 100644
    options
      .alias('h', 'help')
      .boolean('h')
-@@ -351,4 +352,11 @@ const start = () => {
+@@ -349,6 +350,21 @@ const start = () => {
+   app.commandLine.appendSwitch('js-flags', '--harmony');
+ 
    const options = parseCommandLine(process.argv);
-+  global.mailPortPreviewEnabled = Boolean(
++  // A separate preview bundle has its own profile, even without launch flags.
++  const isolated = process.platform === 'darwin' && app.isPackaged &&
++    app.getName() === 'Mailspring MailPort Preview' &&
++    fs.existsSync(path.join(process.resourcesPath, 'mailport-verify-vault'));
++  if (isolated) {
++    options.configDirPath = path.join(app.getPath('appData'), 'org.mailport.mailspring-preview');
++    options.safeMode = true;
++  }
++  global.mailPortPreviewEnabled = isolated || Boolean(
 +    options.devMode &&
 +    options.configDirPath &&
 +    (process.argv.includes('--mailport-preview') || process.env.MAILPORT_PREVIEW === '1')
@@ -477,10 +487,10 @@ index 0000000..262d2a8
 +}
 diff --git a/app/internal_packages/onboarding/lib/page-mailport-import.tsx b/app/internal_packages/onboarding/lib/page-mailport-import.tsx
 new file mode 100644
-index 0000000..db29442
+index 0000000..30d44e1
 --- /dev/null
 +++ b/app/internal_packages/onboarding/lib/page-mailport-import.tsx
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,391 @@
 +import React from 'react';
 +import fs from 'fs';
 +import net from 'net';
@@ -489,6 +499,7 @@ index 0000000..db29442
 +import { promisify } from 'util';
 +import { ipcRenderer } from 'electron';
 +import { Account, AccountStore } from 'mailspring-exports';
++import { CopyButton } from 'mailspring-component-kit';
 +import { idForAccount } from './onboarding-helpers';
 +import { createMailPortAdapter } from './mailport-adapter';
 +import * as OnboardingActions from './onboarding-actions';
@@ -496,7 +507,7 @@ index 0000000..db29442
 +
 +// Local proof of concept: bundled from MailPort's reference SDK, not an upstream dependency.
 +const { ImportRequestSession, transferPackageCode } = require('./mailport-sdk.cjs');
-+const { app, dialog, getCurrentWindow } = require('@electron/remote');
++const { app, clipboard, dialog, getCurrentWindow } = require('@electron/remote');
 +
 +const run = promisify(execFile);
 +const maxPackageSize = 4 * 1024 * 1024;
@@ -526,18 +537,36 @@ index 0000000..db29442
 +  const header = Buffer.alloc(4);
 +  header.writeUInt32BE(request.length);
 +  socket.setTimeout(15 * 60 * 1000, () => socket.destroy());
-+  socket.write(Buffer.concat([header, request]));
-+  let size = 0;
-+  const chunks: Buffer[] = [];
-+  for await (const chunk of socket) {
-+    size += chunk.length;
-+    if (size > maxPackageSize + 4) throw new Error('Response is too large');
-+    chunks.push(chunk as Buffer);
-+  }
-+  if (!size) throw new Error('Request declined or expired');
-+  const response = Buffer.concat(chunks);
-+  if (size < 4 || response.readUInt32BE() !== size - 4) throw new Error('Incomplete transfer');
-+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(response.subarray(4));
++  return new Promise<string>((resolve, reject) => {
++    let buffer = Buffer.alloc(0);
++    const cleanup = () => {
++      socket.removeListener('data', onData);
++      socket.removeListener('error', onError);
++      socket.removeListener('end', onEnd);
++    };
++    const onError = (error: Error) => { cleanup(); reject(error); };
++    const onEnd = () => onError(new Error('Incomplete transfer'));
++    const onData = (chunk: Buffer) => {
++      buffer = Buffer.concat([buffer, chunk]);
++      if (buffer.length < 4) return;
++      const size = buffer.readUInt32BE();
++      if (size === 0 || size > maxPackageSize || buffer.length > size + 4) {
++        onError(new Error('Invalid transfer size'));
++        return;
++      }
++      if (buffer.length !== size + 4) return;
++      cleanup();
++      try {
++        resolve(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(4)));
++      } catch (error) {
++        reject(error);
++      }
++    };
++    socket.on('data', onData);
++    socket.once('error', onError);
++    socket.once('end', onEnd);
++    socket.write(Buffer.concat([header, request]));
++  });
 +}
 +
 +type State = {
@@ -556,6 +585,8 @@ index 0000000..db29442
 +  state: State = { requestCode: '', transferCode: '', message: '', busy: false, completed: false, signIns: [] };
 +  private session: any;
 +  private serialized: string | null = null;
++  private verifiedChannel: string | null = null;
++  private directSocket: net.Socket | null = null;
 +  private alive = true;
 +  private wasFirstAccount = false;
 +  private abort = new AbortController();
@@ -575,6 +606,8 @@ index 0000000..db29442
 +    ipcRenderer.removeListener('mailport-link-invitation', this.startLinkedImport);
 +    this.alive = false;
 +    this.abort.abort();
++    this.directSocket?.destroy();
++    this.directSocket = null;
 +    this.serialized = null;
 +    if (this.session && !this.state.busy) this.session.close();
 +  }
@@ -612,13 +645,17 @@ index 0000000..db29442
 +  };
 +
 +  private startLinkedImport = () => {
-+    if (!this.state.busy && OnboardingStore.takeMailPortLink()) {
++    const invitation = OnboardingStore.takeMailPortLink();
++    if (!this.state.busy && invitation) {
 +      this.update({ completed: false, signIns: [] });
-+      void this.startDirect();
++      void this.startDirect(invitation === 'manual' ? undefined : 'mailport-verified-' + invitation);
 +    }
 +  };
 +
-+  private startDirect = async () => {
++  private startDirect = async (channel?: string) => {
++    this.verifiedChannel = channel || null;
++    this.directSocket?.destroy();
++    this.directSocket = null;
 +    this.update({ busy: true, directMode: true, directRetry: false, enteredCode: '', requestCode: '', transferCode: '', message: 'Opening MailPort…' });
 +    this.session?.close();
 +    this.session = null;
@@ -626,11 +663,23 @@ index 0000000..db29442
 +    let socket: net.Socket | undefined;
 +    let waitingForApproval = false;
 +    try {
-+      socket = await openVault(this.abort.signal);
++      if (!channel) {
++        socket = await openVault(this.abort.signal);
++        socket.on('error', () => {});
++      }
 +      this.pendingSignIns.clear();
 +      this.wasFirstAccount = AccountStore.accounts().length === 0;
 +      this.session = await ImportRequestSession.create('Mailspring');
 +      waitingForApproval = true;
++      if (channel) {
++        this.update({ message: 'Approve your selection in MailPort.' });
++        const { serialized, code } = await ipcRenderer.invoke(channel, this.session.requestFile);
++        if (!this.alive || this.abort.signal.aborted) return;
++        this.serialized = serialized;
++        await this.importAccounts(code, true);
++        return;
++      }
++      if (!socket) throw new Error('Closed');
 +      this.update({
 +        requestCode: this.session.verificationCode,
 +        message: 'Enter this request code in MailPort before approving the accounts.',
@@ -638,6 +687,7 @@ index 0000000..db29442
 +      const serialized = await receivePackage(socket, this.session.requestFile);
 +      if (!this.alive) return;
 +      this.serialized = serialized;
++      this.directSocket = socket;
 +      this.update({
 +        transferCode: transferPackageCode(serialized),
 +        message: 'Enter the transfer code shown in MailPort to finish importing.',
@@ -647,8 +697,9 @@ index 0000000..db29442
 +        ? 'The direct transfer was interrupted, declined, or expired. Try again.'
 +        : 'Could not open direct import. Check that the MailPort Mac preview is installed, or use an import file.' });
 +    } finally {
-+      socket?.destroy();
 +      if (!this.alive || !this.serialized) {
++        socket?.destroy();
++        this.directSocket = null;
 +        this.session?.close();
 +        this.session = null;
 +        this.serialized = null;
@@ -694,7 +745,7 @@ index 0000000..db29442
 +
 +  private importAccounts = async (verifiedCode = this.state.transferCode, direct = false) => {
 +    if (!this.session || !this.serialized) return;
-+    if (direct && verifiedCode !== this.state.transferCode) {
++    if (direct && !this.verifiedChannel && verifiedCode !== this.state.transferCode) {
 +      this.update({ message: 'That transfer code does not match. Check the code in MailPort and try again.' });
 +      return;
 +    }
@@ -719,10 +770,31 @@ index 0000000..db29442
 +        .filter((item: any) => item.status === 'needs-sign-in')
 +        .map((item: any) => this.pendingSignIns.get(item.accountId)!);
 +      const failed = result.results.length - saved - signIns.length;
-+      this.update({ completed: result.completed, signIns, directRetry: direct && !result.completed, message: `${saved} account(s) saved in the local profile. ${failed ? `${failed} could not be imported. Check for existing accounts or credentials, or retry after resolving the storage problem. ` : ''}Mail server connections have not been verified.` });
++      const outcomes = result.results.map(({ status }) =>
++        status === 'configured' ? 'saved' : status === 'needs-sign-in' ? 'needs-sign-in' : 'failed'
++      );
++      const receipt = { saved, needsSignIn: signIns.length, failed, outcomes };
++      if (direct && this.verifiedChannel) {
++        // Loss of the return channel cannot undo a completed local save.
++        await ipcRenderer.invoke(this.verifiedChannel + '-status', receipt).catch(() => {});
++      } else if (direct && this.directSocket && !this.directSocket.destroyed) {
++        const payload = Buffer.from(JSON.stringify(receipt), 'utf8');
++        const header = Buffer.alloc(4);
++        header.writeUInt32BE(payload.length);
++        this.directSocket.write(Buffer.concat([header, payload]));
++        if (result.completed) {
++          this.directSocket.end();
++          this.directSocket = null;
++        }
++      }
++      this.update({ completed: result.completed, signIns, directRetry: direct && !result.completed, enteredCode: direct && !result.completed ? verifiedCode : '', message: `${saved} account(s) saved in the local profile. ${failed ? `${failed} could not be imported. Check for existing accounts or credentials, or retry after resolving the storage problem. ` : ''}Mail server connections have not been verified.` });
 +      if (result.completed) this.serialized = null;
 +    } catch {
-+      if (direct) this.serialized = null;
++      if (direct) {
++        this.directSocket?.destroy();
++        this.directSocket = null;
++        this.serialized = null;
++      }
 +      this.update(direct
 +        ? { directMode: false, directRetry: false, requestCode: '', transferCode: '', message: 'Mailspring could not import these accounts. Start a new request.' }
 +        : { message: 'The transfer could not be imported. Check the code and request expiry.' });
@@ -742,11 +814,12 @@ index 0000000..db29442
 +  render() {
 +    const { requestCode, transferCode, message, busy, completed, signIns, directMode, directRetry, enteredCode } = this.state;
 +    return (
-+      <div className="page account-setup">
++      <div className="page account-setup mailport-import">
++        <div className="mailport-import-content">
 +        <h2>Import from MailPort</h2>
-+        <p>Password accounts can be imported here. Accounts that use OAuth require provider sign-in in Mailspring.</p>
-+        {process.platform === 'darwin' && !requestCode && !completed && (
-+          <button type="button" disabled={busy} onClick={this.startDirect}>Open MailPort</button>
++        {!requestCode && !directMode && !completed && <p className="mailport-import-intro">Bring your selected accounts into Mailspring.</p>}
++        {process.platform === 'darwin' && !requestCode && !completed && (!directMode || directRetry) && (
++          <button type="button" className="mailport-primary" disabled={busy} onClick={() => void this.startDirect()}>Pair with MailPort using codes</button>
 +        )}
 +        {directRetry && (
 +          <button type="button" disabled={busy} onClick={() => {
@@ -754,24 +827,48 @@ index 0000000..db29442
 +          }}>Retry incomplete imports</button>
 +        )}
 +        {!requestCode && !completed && !directMode && <button type="button" disabled={busy} onClick={this.start}>Create import request</button>}
-+        {!!requestCode && (!directMode || !transferCode) && <p>Request code: <strong>{requestCode}</strong></p>}
++        {!!requestCode && (!directMode || !transferCode) && (
++          <div className="mailport-request-code">
++            <span>Request code</span>
++            <div><strong>{requestCode}</strong><CopyButton text={requestCode} title="Copy request code" /></div>
++          </div>
++        )}
 +        {directMode && !!transferCode && !completed && !directRetry && (
 +          <form onSubmit={event => {
 +            event.preventDefault();
 +            if (!busy) void this.importAccounts((enteredCode || '').trim().toUpperCase(), true);
 +          }}>
-+            <label>
-+              Transfer code from MailPort
-+              <input value={enteredCode || ''} maxLength={19} autoComplete="off" spellCheck={false}
++            <label htmlFor="mailport-transfer-code">Transfer code from MailPort</label>
++            <span className="mailport-code-field">
++              <input id="mailport-transfer-code" value={enteredCode || ''} maxLength={19} autoComplete="off" spellCheck={false}
 +                onChange={event => this.update({ enteredCode: event.target.value })} />
-+            </label>
++              <button type="button" aria-label="Paste transfer code" title="Paste transfer code"
++                className="mailport-paste"
++                onClick={async () => {
++                  try {
++                    const code = (await clipboard.readText()).trim();
++                    if (/^[a-f\d]{4}(?:-[a-f\d]{4}){3}$/i.test(code)) {
++                      this.update({ enteredCode: code.toUpperCase(), message: '' });
++                    } else {
++                      this.update({ message: 'Clipboard does not contain a transfer code.' });
++                    }
++                  } catch {
++                    this.update({ message: 'Could not read the clipboard. Paste the code manually.' });
++                  }
++                }}>
++                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
++                  <rect x="5" y="4" width="14" height="17" rx="2" />
++                  <path d="M9 4.5V3h6v1.5M9 12h6M12 9v6" />
++                </svg>
++              </button>
++            </span>
 +            <button type="submit" disabled={busy || (enteredCode || '').trim().length !== 19}>Import accounts</button>
 +          </form>
 +        )}
 +        {!directMode && !!requestCode && !completed && <button type="button" disabled={busy} onClick={this.choosePackage}>Open .mailport file</button>}
 +        {!directMode && !!transferCode && !completed && <p>Transfer code: <strong>{transferCode}</strong></p>}
 +        {!directMode && !!transferCode && !completed && <button type="button" disabled={busy} onClick={() => this.importAccounts()}>Codes match · Import accounts</button>}
-+        {message && <p role="status">{message}</p>}
++        {message && <p className="mailport-import-status" role="status">{message}</p>}
 +        {signIns.length > 0 && (
 +          <section aria-label="Sign in separately">
 +            <h3>Sign in separately</h3>
@@ -780,6 +877,7 @@ index 0000000..db29442
 +          </section>
 +        )}
 +        {completed && <button type="button" onClick={this.finish}>Done</button>}
++        </div>
 +      </div>
 +    );
 +  }
@@ -833,34 +931,61 @@ index 0000000..95511e4
 +  assert.equal(attempts, 1);
 +});
 diff --git a/app/src/browser/application.ts b/app/src/browser/application.ts
-index 39c1281..aa2a529 100644
+index 39c1281..412c37d 100644
 --- a/app/src/browser/application.ts
 +++ b/app/src/browser/application.ts
-@@ -15,6 +15,7 @@ import {
+@@ -15,6 +15,8 @@ import {
  } from 'electron';
  
  import fs from 'fs';
 +import net from 'net';
++import { verifiedInvitation } from './mailport-verified';
  import url from 'url';
  import path from 'path';
  import proc from 'child_process';
-@@ -204,6 +205,9 @@ export default class Application extends EventEmitter {
+@@ -176,11 +178,13 @@ export default class Application extends EventEmitter {
+       initializeInBackground = false;
+     }
+ 
+-    await this.oneTimeMoveToApplications();
+-    await this.oneTimeAddToDock();
++    if (!this.configPersistenceManager.isMailPortPreview()) {
++      await this.oneTimeMoveToApplications();
++      await this.oneTimeAddToDock();
++    }
+ 
+     guardAuxiliaryWindowNavigation();
+-    this.autoUpdateManager = new AutoUpdateManager(version, config, specMode);
++    this.autoUpdateManager = new AutoUpdateManager(version, config, specMode || this.configPersistenceManager.isMailPortPreview());
+     this.applicationMenu = new ApplicationMenu(version);
+     this.windowManager = new WindowManager({
+       resourcePath: this.resourcePath,
+@@ -204,6 +208,10 @@ export default class Application extends EventEmitter {
      }
  
      this.handleEvents();
 +    if (process.platform === 'darwin' && this.configPersistenceManager.isMailPortPreview()) {
-+      this.startMailPortLink();
++      this.startMailPortLink(false);
++      if (app.isPackaged) this.startMailPortLink(true);
 +    }
  
      // Mark initialization complete, then process the initial launch options
      // followed by any second-instance options that arrived while we were
-@@ -225,6 +229,68 @@ export default class Application extends EventEmitter {
+@@ -217,6 +225,7 @@ export default class Application extends EventEmitter {
+       this.openUrl(pendingUrl);
+     }
+ 
++    if (this.configPersistenceManager.isMailPortPreview()) return;
+     if (process.platform === 'linux') {
+       const helper = new DefaultClientHelper();
+       helper.registerForURLScheme('mailspring');
+@@ -225,6 +234,78 @@ export default class Application extends EventEmitter {
      }
    }
  
-+  private startMailPortLink() {
++  private startMailPortLink(automatic: boolean) {
 +    const directory = path.join(app.getPath('home'), 'Library', 'Application Support', 'org.mailport.vault');
-+    const endpoint = path.join(directory, 'mailspring-link.sock');
++    const endpoint = path.join(directory, automatic ? 'mailspring-auto.sock' : 'mailspring-link.sock');
 +    const invitation = Buffer.from('mailport-link-v1\n');
 +    try {
 +      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -870,6 +995,16 @@ index 39c1281..aa2a529 100644
 +      return;
 +    }
 +    const listener = net.createServer(socket => {
++      if (automatic) {
++        return verifiedInvitation(socket, () => {
++          const key = WindowManager.ONBOARDING_WINDOW;
++          this.windowManager.ensureWindow(key, {
++            title: localized('Add Account'),
++            windowProps: { addingAccount: true },
++          });
++          return this.windowManager.get(key)!.browserWindow.webContents;
++        });
++      }
 +      let received = Buffer.alloc(0);
 +      socket.setTimeout(1000, () => socket.destroy());
 +      socket.on('error', () => socket.destroy());
@@ -923,3 +1058,245 @@ index 39c1281..aa2a529 100644
    getMainWindow() {
      const win = this.windowManager.get(WindowManager.MAIN_WINDOW);
      return win ? win.browserWindow : null;
+diff --git a/app/internal_packages/onboarding/styles/onboarding.less b/app/internal_packages/onboarding/styles/onboarding.less
+index f615785..00a2ccf 100644
+--- a/app/internal_packages/onboarding/styles/onboarding.less
++++ b/app/internal_packages/onboarding/styles/onboarding.less
+@@ -755,3 +755,103 @@ body.platform-win32 {
+     }
+   }
+ }
++
++.page-frame .page.mailport-import {
++  display: flex;
++  justify-content: center;
++  align-items: flex-start;
++  overflow: auto;
++  padding: 48px 24px;
++  color: #26323a;
++
++  .mailport-import-content {
++    width: 430px;
++    max-width: 100%;
++    display: flex;
++    flex-direction: column;
++    align-items: stretch;
++    gap: 16px;
++    text-align: left;
++  }
++  h2 {
++    margin: 0;
++    color: #26323a;
++    font-size: 25px;
++    font-weight: 600;
++    letter-spacing: -0.025em;
++  }
++  p { margin: 0; line-height: 1.5; }
++  .mailport-import-intro, .mailport-import-status { color: #5f6c75; }
++  .mailport-import-status { font-size: 13px; }
++  .mailport-request-code {
++    display: grid;
++    gap: 8px;
++    margin-top: 8px;
++    color: #5f6c75;
++    font-size: 13px;
++  }
++  .mailport-request-code > div {
++    display: flex;
++    align-items: center;
++    justify-content: space-between;
++    gap: 12px;
++    padding: 12px;
++    border: 1px solid #d6dde1;
++    border-radius: 8px;
++    background: #fff;
++  }
++  .mailport-request-code strong {
++    font: 600 16px/1.3 Menlo, monospace;
++    color: #26323a;
++  }
++  form {
++    display: grid;
++    gap: 10px;
++    width: 100%;
++    padding: 0;
++    margin: 8px 0 0;
++  }
++  form label { color: #5f6c75; font-size: 13px; font-weight: 600; }
++  .mailport-code-field { display: flex; position: relative; }
++  .mailport-code-field input {
++    box-sizing: border-box;
++    width: 100%;
++    height: 42px;
++    padding: 8px 40px 8px 12px;
++    border: 1px solid #c4cdd3;
++    border-radius: 8px;
++    background: #fff;
++    font: 15px Menlo, monospace;
++  }
++  .mailport-paste {
++    position: absolute;
++    inset: 4px 4px 4px auto;
++    display: grid;
++    place-items: center;
++    width: 34px;
++    padding: 0;
++    border: 0;
++    border-radius: 6px;
++    color: #52636e;
++    background: transparent;
++  }
++  .mailport-paste:hover { background: #eef2f4; }
++  .mailport-import-content > button,
++  form > button {
++    align-self: flex-start;
++    min-height: 38px;
++    padding: 8px 15px;
++    border: 1px solid #bcc8ce;
++    border-radius: 8px;
++    background: #fff;
++    color: #26323a;
++    font-weight: 600;
++  }
++  form > button, .mailport-import-content > button.mailport-primary {
++    margin-top: 6px;
++    border-color: #176ebf;
++    background: #177bd0;
++    color: #fff;
++  }
++  button:disabled { opacity: 0.5; }
++}
+diff --git a/app/src/browser/autoupdate-manager.ts b/app/src/browser/autoupdate-manager.ts
+index 5af85e1..ad3dcdf 100644
+--- a/app/src/browser/autoupdate-manager.ts
++++ b/app/src/browser/autoupdate-manager.ts
+@@ -34,6 +34,10 @@ export default class AutoUpdateManager extends EventEmitter {
+     this.config = config;
+     this.specMode = specMode;
+     this.preferredChannel = preferredChannel;
++    if (global.mailPortPreviewEnabled) {
++      this.state = UnsupportedState;
++      return;
++    }
+ 
+     this.updateFeedURL();
+     this.config.onDidChange('identity.id', this.updateFeedURL);
+diff --git a/app/src/browser/mailport-verified.ts b/app/src/browser/mailport-verified.ts
+new file mode 100644
+index 0000000..39b6479
+--- /dev/null
++++ b/app/src/browser/mailport-verified.ts
+@@ -0,0 +1,113 @@
++// The packaged preview owns the authenticated socket in the main process.
++// Only the onboarding window can exchange a request and ciphertext on it.
++import { app, WebContents } from 'electron';
++import { spawnSync } from 'child_process';
++import { randomUUID } from 'crypto';
++import path from 'path';
++import net from 'net';
++
++function verifyVault(socket: net.Socket) {
++  // Node has no public API for LOCAL_PEERTOKEN. Never fall back to a PID.
++  const fd = (socket as any)._handle?.fd;
++  if (!Number.isInteger(fd) || fd < 0) return false;
++  const verifier = path.join(process.resourcesPath, 'mailport-verify-vault');
++  const result = spawnSync(verifier, [], {
++    stdio: ['ignore', 'ignore', 'ignore', fd], timeout: 2500, env: {},
++  });
++  return result.status === 0;
++}
++
++function writeFrame(socket: net.Socket, text: string) {
++  const payload = Buffer.from(text);
++  if (!payload.length || payload.length > 4096) throw new Error('Invalid frame');
++  const header = Buffer.alloc(4);
++  header.writeUInt32BE(payload.length);
++  socket.write(Buffer.concat([header, payload]));
++}
++
++function readPackage(socket: net.Socket) {
++  return new Promise<{ serialized: string; code: string }>((resolve, reject) => {
++    let buffer = Buffer.alloc(0);
++    const failed = () => reject(new Error('Transfer closed'));
++    socket.once('close', failed);
++    const read = (part: Buffer) => {
++      buffer = Buffer.concat([buffer, part]);
++      if (buffer.length < 4) return;
++      const size = buffer.readUInt32BE();
++      if (!size || size > 4 * 1024 * 1024 || buffer.length > 23 + size) {
++        socket.destroy();
++        return;
++      }
++      if (buffer.length !== 23 + size) return;
++      socket.removeListener('data', read);
++      socket.removeListener('close', failed);
++      if (!verifyVault(socket)) {
++        socket.destroy();
++        failed();
++        return;
++      }
++      resolve({ serialized: buffer.subarray(23).toString('utf8'), code: buffer.subarray(4, 23).toString('utf8') });
++    };
++    socket.on('data', read);
++  });
++}
++
++let active = false;
++export function verifiedInvitation(socket: net.Socket, open: () => Electron.WebContents) {
++  let command = '';
++  socket.on('error', () => socket.destroy());
++  socket.setTimeout(3000, () => socket.destroy());
++  const receive = (chunk: Buffer) => {
++    command += chunk.toString('utf8');
++    if (command.length > 17) return socket.destroy();
++    if (!command.endsWith('\n')) return;
++    socket.removeListener('data', receive);
++    if (!verifyVault(socket)) return socket.destroy();
++    if (command === 'mailport-show-v1\n') {
++      app.focus({ steal: true });
++      const win = require('electron').BrowserWindow.getAllWindows().find(w => w.isVisible());
++      if (win) { win.restore(); win.focus(); }
++      socket.end('ready\n');
++      return;
++    }
++    if (command !== 'mailport-auto-v1\n' || active) return socket.destroy();
++    let contents: WebContents;
++    try { contents = open(); } catch { return socket.destroy(); }
++    const token = randomUUID();
++    const channel = 'mailport-verified-' + token;
++    const close = () => socket.destroy();
++    active = true;
++    const timeout = setTimeout(close, 15 * 60 * 1000);
++    contents.once('destroyed', close);
++    socket.once('close', () => {
++      active = false;
++      clearTimeout(timeout);
++      contents.removeListener('destroyed', close);
++      if (!contents.isDestroyed()) {
++        contents.ipc.removeHandler(channel);
++        contents.ipc.removeHandler(channel + '-status');
++      }
++    });
++    let sent = false;
++    contents.ipc.handleOnce(channel, async (event, request: string) => {
++      if (event.senderFrame !== contents.mainFrame || socket.destroyed) throw new Error('Closed');
++      socket.setTimeout(0);
++      const response = readPackage(socket);
++      writeFrame(socket, request);
++      const result = await response;
++      sent = true;
++      return result;
++    });
++    contents.ipc.handle(channel + '-status', (event, result) => {
++      if (event.senderFrame !== contents.mainFrame || socket.destroyed || !sent) throw new Error('Closed');
++      writeFrame(socket, JSON.stringify(result));
++      if (!result.failed) socket.end();
++    });
++    const send = () => {
++      if (!socket.destroyed && !contents.isDestroyed()) contents.send('mailport-link-invitation', token);
++    };
++    if (contents.isLoadingMainFrame()) contents.once('did-finish-load', send);
++    else send();
++  };
++  socket.on('data', receive);
++}

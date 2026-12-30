@@ -1,0 +1,232 @@
+# MailPort milestones
+
+**Next check • 02D — Verify hosted checks before merging.** The baseline
+passed local checks. The new Mac workflow and existing Windows recovery job
+must pass on the review revision.
+
+**Working plan • 30 December 2026.** This is the single checklist. Use the
+[delegation guide](docs/delegation.md) for scopes, checks, prompts and handoffs.
+Each open item is a proposed assignment. A release, public post, signing operation
+or provider test still needs the applicable owner or release operator.
+
+## What success looks like
+
+A user chooses **Continue with MailPort** in a compatible email app. Vault
+identifies the app, offers accounts or profiles, and shows exactly what it
+will share. The user approves once per transfer. The email app reports each
+result and finishes provider sign-in where necessary. Vault remains the place
+to manage accounts. The regular SDK works without a MailPort cloud account.
+
+**Trust boundary.** A password import gives the receiving app a reusable
+credential. Removing a local permission cannot take that copy back. The
+provider controls revocation. A saved account and a working mail connection
+are different results. A separate broker is a research proposal.
+
+| Decision point | Required evidence | What it permits |
+| --- | --- | --- |
+| [Mac proof](#01-mac-import-reliability) | 01–02 | A reviewed, merged baseline for further work |
+| [Public demonstration](#05-public-demo-and-feedback) | 03–04, 05A–05B and owner approval | Show an isolated test-account demo and collect feedback in 05C |
+| [Developer evaluation](#06-sdk-and-developer-onboarding) | 06 and the tested demo in 05B | Developers try a local sample with synthetic data |
+| [Distributable test preview](#11-mac-distribution-and-maintenance) | 11A–11C, redistribution clearance and owner approval | Offer a signed test-data preview in 11D |
+| [Everyday account recommendation](#12-launch-decision) | 12A–12C, including independent review and two client integrations | Recommend only reviewed builds, clients and providers |
+| [Expansion](#13-other-platforms-and-clients) | Separate platform evidence | Add support one platform at a time |
+
+The demo is the first public goal. A downloadable preview, an SDK publication
+and a recommendation to use primary credentials are separate decisions.
+Mac is the active platform. Existing CI can continue on other systems.
+
+## Evidence carried forward
+
+These checks apply to the builds named in their reports. Recheck a changed
+flow before claiming the same result for a new build.
+
+- [x] Earlier Mac direct import • On 8 December the owner imported two test
+  accounts and confirmed both sent and received mail. Vault reported two saves.
+  The restarted isolated profile retained three records in total.
+- [x] Feedback implementation • The sidebar, persistent **Import complete**
+  notification and **View** action exist locally. Visibility on the paired
+  path still needs owner confirmation.
+- [x] Paired Mac prototype • On 30 December both app windows opened. Running
+  identities matched their expected requirements and rejected mismatches.
+  The synthetic transport returned saved and OAuth outcomes in order. File
+  import and failed-write retry passed. One early disconnect remains unexplained.
+  See [Mailspring results](docs/validation/mailspring-preview.md).
+- [x] Earlier distribution evidence • Apple Silicon revision `476efbc` passed
+  [notarization and Gatekeeper](docs/validation/macos-release.md). The current
+  locally development-signed pair needs its own distribution checks.
+- [x] Earlier portability evidence • [Thunderbird](docs/validation/thunderbird-feasibility.md)
+  exercised a privileged experiment. [Windows and Linux](docs/validation/desktop-prototype.md)
+  have earlier file-flow evidence. Native AppImage desktop acceptance remains open.
+
+The original tracker’s Mac validation and merge are 01–02. Security is split
+across 03, 07, 08 and 10. Distribution is 11–12. SDK, provider and platform
+work is 06, 09 and 13. Research in 14 does not block the first release.
+
+## How to read an assignment
+
+Each row gives **ID · suggested owner · scope · prerequisites · completion test**.
+A prerequisite is a task ID. A plus means all listed tasks must pass. “Ready”
+means there is no earlier task dependency. Honor the release and platform
+decisions above. Scope names map to files in the [guide](docs/delegation.md).
+The lead checks the box after verifying evidence and appends the date and
+report link. Keep a failed or blocked row open and record the next action.
+
+## 01 Mac import reliability
+
+**Passed for the local Mac preview.** Source tracing found that Mailspring’s original **Open MailPort**
+action started manual pairing. Vault could also fall through to manual pairing
+when the verified receiver was unavailable. The screenshot’s initiating action
+and the earlier disconnect remain unresolved. Vault now selects one explicit route.
+See the [current Mac evidence](docs/validation/mailspring-preview.md#explicit-pairing-routes).
+
+- [x] **01A · Luna · Trace · Ready** — Record a redacted route matrix for both starting apps, running and closed peers, and a pending manual request. Identify the first transition to manual mode or label it unresolved. Include the early disconnect as a separate observation.
+- [x] **01B · Terra · MacTest · After 01A** — Add a failing regression for each reproduced transition. Record stage and elapsed time only. Cover startup readiness, duplicate clicks, cancel and retry. A timeout must identify the stage and clean up its own test profile.
+- [x] **01C · Lead · Link · After 01B** — Fix request ownership and discovery for the existing flow. A verified choice cannot inherit another request or silently fall back to codes. Give unverified, unavailable and expired states distinct recovery actions. Re-run the failing cases.
+- [x] **01D · Terra · VaultUI · After 01C** — Label manual pairing explicitly. Let the user cancel that request and return to the verified destination with the same selection. Keep the file action reachable. A verification failure must never authorize a transfer.
+- [x] **01E · Lead + owner · MacProof · After 01D** — Repeat warm and cold Vault-first transfers on the same recorded pair. Verify no code, native approval, two saved rows, notification, **View**, restart and no duplicates. Decline once and confirm zero writes. Record any disconnects and rerun failures after a fix.
+
+## 02 Review and merge the baseline
+
+**In review.** Local checks passed on the paired preview, Vault and build
+resources. Hosted workflow results and the merge remain pending.
+
+- [x] **02A · Luna · Inventory · Ready** — Inventory tracked and untracked files against the actual base. Group changes by purpose, flag generated data and licensing issues, and reconcile conflicting historical validation notes. Give the lead a proposed commit list.
+- [x] **02B · Terra · CI · After 01B** — Add a Mac check for the pinned Mailspring patch, SDK bundle, type-check and disposable synthetic cases. Keep personal signing credentials out of CI. Verify failure on an unapplied patch and retain existing Windows recovery coverage.
+- [x] **02C · Lead · Review · After 01E + 02A + 02B** — Review the full diff, clipboard handling, masking, download, lock behavior, license notices and signed pairing scripts. Verify a clean checkout, core checks and both fallback paths. Resolve findings or document blockers.
+- [ ] **02D · Lead · Release · After 02C** — When authorized, commit reviewed files, push, open the PR and merge after required checks and reviews. Record the merged revision and confirm a clean build from that revision. Keep unrelated work separate.
+
+## 03 Connect security contract
+
+**Design before UI integration.** The paired Mac check is a starting point.
+Define what the receiving client may ask for and what Vault alone can approve.
+
+- [ ] **03A · Luna · Threats · Ready** — Map data flows through Vault, webview, SDK, client, credential store, DNS, avatars, clipboard, logs and backups. For each, record data, retention, access and user control. Flag gaps against the current threat model.
+- [ ] **03B · Lead · Protocol · After 02D + 03A** — Specify a versioned request, one-time approval, expiration, cancellation, retry and receipt lifecycle. Bind approval to a verified app, live session and exact selection. Specify lock and disconnect behavior. Publish a state diagram and compatibility cases.
+- [ ] **03C · Lead · Identity · After 03B** — Decide how signed client builds, updates, key changes and withdrawn trust are handled. Document offline behavior, publisher verification and failure recovery. Reject generic runtimes and self-declared identities. Recheck the live peer before release.
+- [ ] **03D · Terra · ContractTests · After 03C** — Turn the contract into synthetic cases for unsupported versions, missing identity, mismatched selection, replay, expiry, cancellation and late receipts. A failed precondition causes zero writes. A lost receipt reports uncertainty.
+
+## 04 MailPort Connect
+
+**Target experience.** Start in the email client, choose in Vault, finish in
+the client. Preserve Vault-first transfer for users already managing profiles.
+
+- [ ] **04A · Terra · UXSpec · After 03B** — Map first use, locked Vault, no profiles, missing app, manual fallback, declined approval and mixed outcomes. Specify keyboard focus and the return destination. Review the compact authorization window with the owner before changing the visual direction.
+- [ ] **04B · Lead · Link · After 03D** — Implement verified client-first initiation. A launch signal only opens Vault. Use the authenticated channel for sensitive data. Test both launch orders, one active session, expiry, a changed receiver and lock during approval.
+- [ ] **04C · Terra · Client · After 04B + 04A** — Add **Continue with MailPort** to onboarding and Add Account. Use the verified request path on supported builds. Offer install guidance and clearly separate manual options. Cancelling returns to the previous client screen.
+- [ ] **04D · Terra · VaultUI · After 04B + 04A** — Build the Vault-owned chooser using existing profiles and passport cards. Show verified identity, count, actual selected accounts, password retention, OAuth exceptions and one approval action. Test none, one, mixed and 100 accounts, long addresses, keyboard and reduced motion.
+- [ ] **04E · Lead · Consent · After 04C + 04D** — Enforce the displayed selection in Rust, revalidate after macOS authentication, and invalidate stale approvals. A missing biometric uses only an approved OS fallback. A changed or locked session requires fresh review.
+- [ ] **04F · Terra · Results · After 04E** — Reconcile ordered per-account results, preserve successes on retry and restore focus. Show **Saved**, **Needs sign-in**, **Failed** or **Status unknown**. Reserve **Connected** for explicit server evidence. Never claim delivery from a save.
+- [ ] **04G · Lead + owner · MacProof · After 04F** — Run the complete two-direction acceptance matrix in the guide. Record time, app switches, code prompts, errors and recovery. A new tester must be able to finish the verified path without verbal guidance.
+
+## 05 Public demo and feedback
+
+**First public milestone.** Demonstrate real behavior with synthetic identities.
+Do not expose a production inbox or imply upstream adoption.
+
+- [ ] **05A · Luna · Demo · After 04A** — Prepare a short storyboard, fictional profile and three feedback questions. Show the start in the client, approval, one saved result and one provider sign-in. Include the setup needed for the demo.
+- [ ] **05B · Terra · Demo · After 04G + 05A** — Record the tested flow with synthetic data only. Review every frame for account details, notifications, codes, local paths and unrelated windows. State the tested OS, client build and limits.
+- [ ] **05C · Lead + owner · Outreach · After 05B** — Prepare separate user and developer posts, a feedback channel and a pilot invitation. Publish only with explicit approval. Record whether testers finish unaided, where they stop and whether a client maintainer wants an integration trial.
+
+## 06 SDK and developer onboarding
+
+**Goal.** A developer should be able to evaluate MailPort without reading
+the Mailspring patch or accessing a real mailbox.
+
+- [ ] **06A · Terra · SDK · After 03D** — Specify and implement a small typed client API for availability, request, cancellation and per-account results. Separate native peer authentication from portable transfer logic. Preserve current file APIs and Node/browser compatibility. A caller flag cannot grant trust.
+- [ ] **06B · Terra · Sample · After 06A** — Build a standalone synthetic receiver and adapter contract tests for durable save, conflict, interrupted write, duplicate retry, partial success and OAuth. Confirm no secrets in errors or telemetry. Run it from the packed tarball in a clean project.
+- [ ] **06C · Luna · DeveloperDocs · After 06B** — Write the quickstart, support matrix, security responsibilities and troubleshooting guide. Include required native setup and a minimal runnable example. Have a developer unfamiliar with MailPort follow only the guide and record friction.
+- [ ] **06D · Lead · SDKRelease · After 06C + 04G** — Verify package contents, licenses, declarations, version policy, release provenance and client compatibility. Keep npm private while evaluating locally. Record the separate decision and authorization required for public publication.
+
+## 07 Vault protection and recovery
+
+**Goal.** Protect a copied file, a locked or shared device and a user who loses
+access. Current encryption uses scrypt and AES-256-GCM locally, and HPKE for
+the selected transfer. Mac quick unlock currently protects the passphrase in
+Keychain. Hardware-backed vault keys are a proposed change.
+
+- [ ] **07A · Lead · Crypto · After 03B** — Review the current format and unlock cost on target Macs. Decide whether a versioned random vault key, passphrase wrapping and an Argon2id migration offer enough benefit. Record the decision, independent review needs, compatibility and resource limits before implementation.
+- [ ] **07B · Lead · Crypto · After 07A** — Implement only the approved format changes, or retain v1 with regression tests. Verify old reads, cross-language fixtures, tamper rejection, interrupted migration, rollback handling and a verified recovery copy before replacing any original.
+- [ ] **07C · Lead · Device · After 07B** — Evaluate Keychain and Secure Enclave protection for a device-bound wrapping key. Verify biometric enrollment changes, removal of quick unlock, device replacement, passphrase fallback and re-locking during approval. Document what the hardware actually protects.
+- [ ] **07D · Terra · Lifecycle · After 02D** — Exercise idle timeout, pause, lock, sleep, wake, screen lock, user switch and concurrent unlock. Verify session cleanup, request invalidation, private file permissions and atomic recovery. Hand policy changes to the lead.
+- [ ] **07E · Lead + owner · Recovery · After 07C + 07D** — Decide on an optional user-held recovery key and encrypted backup. Keep backup distinct from a recipient-bound transfer. Restore a disposable vault on a clean profile, test wrong and lost recovery material, and explain unrecoverable cases before setup.
+
+## 08 Security Center and privacy
+
+**Goal.** Explain exposure and give users controls that have real effects.
+
+- [ ] **08A · Terra · Privacy · After 03A + 02D** — Inventory and minimize network requests, Gravatar lookups, discovery, image caching, diagnostic data and clipboard use. Verify offline operation, consent, cache deletion, TLS errors and rules for local/private destinations with fixtures.
+- [ ] **08B · Lead · History · After 07B + 03C** — Define minimal encrypted activity records, retention and deletion. Distinguish one-time shares from persistent grants. Test lock, restart, backup and erase. No credentials, codes, tokens or message content in history.
+- [ ] **08C · Terra · VaultUI · After 08A + 08B + 07E** — Show vault protection, recipient history, recovery readiness and privacy controls. Explain provider-side revocation for exported credentials. Test clear history, masking, keyboard, accessibility and offline states.
+- [ ] **08D · Luna · PrivacyDocs · After 08C** — Reconcile the UI with observed data flows and write privacy, recovery and revocation guidance. Flag any claim that cannot be demonstrated, including blanket zero-knowledge or hardware-backed claims.
+
+## 09 Client adoption and provider proof
+
+**Goal.** Demonstrate that different clients can integrate safely. An SDK,
+a patched preview, a supported client release and a provider login are
+different kinds of evidence.
+
+- [ ] **09A · Terra · Client · After 06B + 04G** — Port the Mailspring adapter to the documented SDK. Keep encrypted credentials and account records consistent across crashes, concurrent changes and restarts. Compare existing recovery cases and compile against a recorded upstream revision.
+- [ ] **09B · Lead · SecondClient · After 06B** — Recheck Thunderbird’s public account-creation API. Decide whether a reviewed privileged extension, an upstream change or another client is viable. Record permission, maintenance and distribution risks. Keep the existing Experiment isolated.
+- [ ] **09C · Terra · SecondClient · After 09B** — Deliver the approved second integration in a disposable profile. Verify selection, credential storage, restart, duplicate handling, cancellation and controlled mail delivery. A mock adapter alone cannot close this task.
+- [ ] **09D · Lead + owner · Providers · After 09A + 09C** — Run the [provider matrix](docs/validation/provider-acceptance.md) for each claimed client. Exercise password, revocable app password, Google and Microsoft sign-in, cancellation, restart, send and receive. The owner handles live sign-in and sending. Mark unsupported combinations explicitly.
+- [ ] **09E · Lead + owner · Outreach · After 06C + 05C** — Prepare an upstream integration proposal and maintenance agreement. With authorization, seek a pilot in a regular client build. Track outreach, maintainer acceptance and shipped support separately. Claim official support only once it ships.
+
+## 10 Security assurance and responsible disclosure
+
+**Goal.** Supply reviewable evidence for the entire chain from unlock through
+recipient storage. A model review cannot replace an independent security audit.
+
+- [ ] **10A · Luna · Assurance · After 03A** — Draft a release evidence index and private reporting procedure. Cover dependencies, supported versions, severity handling, response ownership, remediation, disclosure and incident notices. Confirm an actual private channel before advertising one.
+- [ ] **10B · Terra · CI · After 06D + 08D + 09A + 09C** — Add repeatable dependency, secret, license and artifact checks. Produce a dependency inventory, build provenance and reproducibility comparison. Triage advisories against shipped targets. Keep signing keys out of untrusted jobs.
+- [ ] **10C · Lead · Assurance · After 10A + 10B + 09D** — Freeze the review revision and scope. Assemble threat model, design decisions, compatibility fixtures, consent and recovery tests, native IPC, webview permissions, storage, updater and client evidence. Resolve internal blockers and list known limitations.
+- [ ] **10D · Independent reviewer + lead · Audit · After 10C + 11B** — Arrange an external review with owner approval. Include the release and update path, both clients and relevant platform boundaries. Record scope, findings, affected builds, fixes, independent retest and remaining risks. Hold general release for unresolved critical or high risks.
+- [ ] **10E · Lead + owner · Assurance · After 10D** — Publish an approved redacted report and remediation summary, verify the reporting channel, and rehearse a compromised-release response. Consider a bounty only with funded triage and a clear scope.
+
+## 11 Mac distribution and maintenance
+
+**Goal.** A tester can install a known build and verify what it supports.
+An earlier notarized candidate does not cover the current pair.
+
+- [ ] **11A · Luna · Packaging · After 02D** — Inventory private APIs, entitlements, bundled fonts, icons, Gravatar, framework licenses and Mailspring redistribution obligations. List required notices, source availability and approvals per artifact. Escalate unresolved licensing decisions.
+- [ ] **11B · Lead · Update · After 03C + 11A + 06D** — Define supported signing identities, authenticated updates, key rotation, downgrade policy and recovery from failed updates. Test valid upgrades, mismatched versions, revoked identity and unavailable updates. Prefer manual signed releases until an updater is verified.
+- [ ] **11C · Lead + owner · Packaging · After 10C + 11B** — Build from a reviewed clean revision. Verify Developer ID, hardened runtime, notarization, stapling, Gatekeeper and archive digest for each distributable Mac artifact. Re-run first install, migration, Touch ID, cold transfer, receipt and uninstall with disposable data on a clean Mac profile.
+- [ ] **11D · Lead + owner · Release · After 11C** — If authorized, distribute a limited test-data preview with install, removal, feedback and known-issue instructions. Confirm a fresh tester can complete the flow. Where redistribution is unresolved, offer only permitted artifacts and disclose the dependency.
+
+## 12 Launch decision
+
+**Goal.** Make public claims a reader can verify against a versioned build.
+
+- [ ] **12A · Lead · Review · After 10E + 11D** — Compare the final artifacts with the audited revision. Rebuild, sign and repeat affected tests after fixes. Obtain follow-up review for material security changes. Record the supported client, provider and OS matrix, open issues and go/no-go decision.
+- [ ] **12B · Lead + owner · Release · After 12A** — With explicit authorization, publish the approved app, checksums, release notes, security guidance and support contacts. Publish the SDK only if separately approved. Verify downloads and installation from the public destination.
+- [ ] **12C · Lead + owner · Assurance · After 12B** — Verify feedback triage, disclosure response and rollback ownership. Schedule dependency and compatibility reviews. Keep unsupported integrations and unaudited platforms labeled experimental. Update claims as support changes.
+
+## 13 Other platforms and clients
+
+**Deferred by owner preference.** Resume each target separately after the Mac
+proof and an explicit platform decision. Rank the next target using demand.
+
+- [ ] **13A · Lead + Terra · Windows · After 04G + 03C** — Choose the Windows identity and IPC model. Review DPAPI, Windows Hello and optional TPM protection. Test NSIS signing, ACLs, secure storage, account import, clock skew and recovery on the laptop. File-flow evidence alone cannot certify Connect.
+- [ ] **13B · Lead + Terra · Linux · After 04G + 03C** — Decide supported desktops and how to authenticate receivers. Validate Secret Service, keyring failures, Debian and native FUSE AppImage launch with a complete graphics stack, file dialogs, lock and import. Retain manual-only support where peer identity is insufficient.
+- [ ] **13C · Luna · Mobile · After 06C** — Investigate iOS and Android sandbox, app-link ownership, credential storage, biometrics and provider restrictions. Produce separate feasibility decisions for each OS before scheduling implementation.
+- [ ] **13D · Lead · Review · After 12A** — Repeat the applicable security, provider, signing and clean-install checks for each new target once its platform work passes. Record its own version and support status. Do not hold an unrelated platform for another target.
+
+## 14 Optional credential broker
+
+**Research only.** Keep the core one-time import usable without a running
+background service. Do not promise retroactive revocation of passwords.
+
+- [ ] **14A · Lead · Broker · After 03C + 06C** — Compare provider-supported delegated access with a local connection broker for clients that can use it. Document credential exposure, offline behavior, background availability, OS constraints, scope and revocation semantics. Decide whether to proceed.
+- [ ] **14B · Lead + Terra · Broker · After 14A** — Only after a positive decision, prototype one supported path using an isolated fixture. Verify exactly what the client receives, disconnect behavior and denial of future access after revocation. Keep provider tokens and reusable passwords out of the client for any brokered claim.
+- [ ] **14C · Independent reviewer + owner · Audit · After 14B** — Review the new trust model separately, including misuse of authorized connections, denial of service and recovery. Require a separate release decision before enabling persistent access.
+
+## Decision and evidence log
+
+| Date | Item | Outcome and next step |
+| --- | --- | --- |
+| 2026-12-30 | Baseline | Local paired preview and [synthetic evidence](docs/validation/mailspring-preview.md) exist. The owner saw manual pairing, so paired acceptance remains open. |
+| 2026-12-30 | 01A–01E | Route trace complete. Vault routing and UI changes built locally. Duplicate and pending request regression, verified transport and file import passed. Owner verified cold and warm import, cancellation and restart. Startup regressions and the synthetic UI notification check passed. |
+| 2026-12-30 | Planning | Prioritize the Mac demo. Defer other OS execution. Treat key migration, broker design, external commitments and release as decisions. First assignment is 01A. |
+
+For every completed or blocked task add a row with its ID, tested revision or
+artifact, evidence link and next action. Use synthetic labels and count-only
+results. Do not paste credentials, verification codes, addresses or raw logs.

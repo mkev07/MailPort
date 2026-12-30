@@ -172,17 +172,30 @@ mod mac {
         }
         let reason = objc2_foundation::NSString::from_str("Approve this MailPort account transfer");
         let (send, receive) = std::sync::mpsc::channel();
-        let reply = block2::RcBlock::new(move |success: Bool, _: *mut AnyObject| {
-            let _ = send.send(success.as_bool());
+        let reply = block2::RcBlock::new(move |success: Bool, error: *mut AnyObject| {
+            // LocalAuthentication's LAErrorUserCancel has code -2.
+            let cancelled = !success.as_bool()
+                && !error.is_null()
+                && unsafe {
+                    let code: isize = msg_send![&*error, code];
+                    code == -2
+                };
+            let _ = send.send((success.as_bool(), cancelled));
         });
         unsafe {
             let _: () = msg_send![&*context, evaluatePolicy: policy, localizedReason: &*reason, reply: &*reply];
         }
-        if receive.recv_timeout(std::time::Duration::from_secs(120)) != Ok(true) {
+        let result = receive.recv_timeout(std::time::Duration::from_secs(120));
+        if result != Ok((true, false)) {
             unsafe {
                 let _: () = msg_send![&*context, invalidate];
             }
-            return Err("The transfer wasn’t approved in macOS.".into());
+            return Err(if result == Ok((false, true)) {
+                "Transfer cancelled. No accounts were sent."
+            } else {
+                "The transfer wasn’t approved in macOS."
+            }
+            .into());
         }
         Ok(())
     }

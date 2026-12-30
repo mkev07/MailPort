@@ -11,10 +11,11 @@ import { toast, Toaster } from "sonner";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { LoadingLabel } from "./components/LoadingLabel";
 import { DeleteDropDots } from "./components/DeleteDropDots";
 import { EmailAvatar, openGravatarEditor } from "./components/EmailAvatar";
-import { CheckCircle, Eye, EyeOff, RefreshCw, Trash2 } from "./shared/ui/icons";
+import { ArrowDownCircle, CheckCircle, ClipboardPaste, Copy, Eye, EyeOff, RefreshCw, Trash2 } from "./shared/ui/icons";
 import { tintChannels } from "./features/settings/model/tint";
 import { readFlag, writeFlag } from "./features/settings/model/storageFlags";
 import { CacheSettings } from "./features/settings/CacheSettings";
@@ -369,12 +370,13 @@ type DirectImportRequest = {
   id: string;
   accounts: [id: string, email: string][];
   receiverVerified: boolean;
+  automatic: boolean;
 };
 
 function useDirectImportRequest(ready: boolean) {
   const [request, setRequest] = useState<DirectImportRequest | null>(null);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready) { setRequest(null); return; }
     let current = true;
     let pending = false;
     function check() {
@@ -1861,14 +1863,105 @@ export default function App() {
   const [exportCollapsed, setExportCollapsed] = useState(false);
   const [linkPane, setLinkPane] = useState(false);
   const [directRequestCode, setDirectRequestCode] = useState("");
-  const [directReceipt, setDirectReceipt] = useState<{ code: string; count: number } | null>(null);
+  const [directReceipt, setDirectReceipt] = useState<{ id: string; code: string; count: number; automatic: boolean; receiverVerified: boolean; accounts: { id: string; email: string }[] } | null>(null);
+  const [directStatus, setDirectStatus] = useState<{
+    state: "waiting" | "complete" | "attention" | "unavailable";
+    saved: number;
+    needsSignIn: number;
+    failed: number;
+    outcomes?: ("saved" | "needs-sign-in" | "failed")[];
+  } | null>(null);
+  const notifiedDirectStatus = useRef("");
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState("");
+  const [directCancelled, setDirectCancelled] = useState(false);
   const isMac = document.documentElement.classList.contains("is-mac");
   const directRequest = useDirectImportRequest(isMac && Boolean(status?.unlocked) && !privateView);
   const directRequestId = directRequest?.id;
+  const directAllowed = useRef(false);
+  directAllowed.current = Boolean(status?.unlocked) && !privateView;
+  const [discovery, setDiscovery] = useState<"verified" | "manual" | "unavailable" | "installed" | "untrusted" | null>(null);
+  useEffect(() => {
+    if (!isMac || !status?.unlocked || privateView || directRequestId || directReceipt || (!selected.length && !linkPane)) {
+      setDiscovery(null);
+      return;
+    }
+    let active = true;
+    let pending = false;
+    const check = () => {
+      if (pending) return;
+      pending = true;
+      void invoke<typeof discovery>("vault_discover_mailspring")
+        .then((result) => { if (active) setDiscovery(result); })
+        .catch(() => { if (active) setDiscovery("unavailable"); })
+        .finally(() => { pending = false; });
+    };
+    check();
+    const timer = window.setInterval(check, 2000);
+    window.addEventListener("focus", check);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", check); };
+  }, [isMac, status?.unlocked, privateView, selected.length > 0, linkPane, directRequestId, directReceipt]);
+  useEffect(() => {
+    if (!directReceipt) {
+      setDirectStatus(null);
+      return;
+    }
+    let active = true;
+    let checking = false;
+    const check = () => {
+      if (checking) return;
+      checking = true;
+      void invoke<typeof directStatus>("vault_direct_import_status", { id: directReceipt.id })
+        .then((status) => {
+          if (active) setDirectStatus(status ?? { state: "unavailable", saved: 0, needsSignIn: 0, failed: 0 });
+        })
+        .catch(() => {
+          if (active) setDirectStatus({ state: "unavailable", saved: 0, needsSignIn: 0, failed: 0 });
+        })
+        .finally(() => { checking = false; });
+    };
+    check();
+    const timer = window.setInterval(check, 1000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [directReceipt]);
+  useEffect(() => {
+    if (!directReceipt || !directStatus || directStatus.state === "waiting") return;
+    const key = `${directReceipt.id}:${directStatus.state}:${directStatus.saved}:${directStatus.needsSignIn}:${directStatus.failed}`;
+    if (notifiedDirectStatus.current === key) return;
+    notifiedDirectStatus.current = key;
+    const options = {
+      id: `direct-import-${directReceipt.id}`,
+      duration: Infinity,
+      closeButton: true,
+      action: {
+        label: "View",
+        onClick: () => setExportCollapsed(false),
+      },
+    };
+    if (directStatus.state === "complete") {
+      toast.success("Import complete", {
+        ...options,
+        description: `Mailspring saved ${directStatus.saved} ${directStatus.saved === 1 ? "account" : "accounts"}.`,
+      });
+    } else if (directStatus.state === "attention") {
+      toast.warning("Accounts need attention", {
+        ...options,
+        description: "Check the transfer panel for the import result.",
+      });
+    } else {
+      toast.warning("Import status unavailable", {
+        ...options,
+        description: "Check Mailspring to see whether the accounts were saved.",
+      });
+    }
+  }, [directReceipt, directStatus]);
   useEffect(() => {
     if (!directRequestId) return;
+    setDirectCancelled(false);
+    if (directReceipt) {
+      toast.dismiss(`direct-import-${directReceipt.id}`);
+      void invoke("vault_direct_clear_receipt", { id: directReceipt.id });
+    }
     setExportCollapsed(false);
     setLinkPane(false);
     setDirectRequestCode("");
@@ -1877,10 +1970,15 @@ export default function App() {
   }, [directRequestId]);
   useEffect(() => {
     if (!status?.unlocked || privateView) {
+      if (directReceipt) {
+        toast.dismiss(`direct-import-${directReceipt.id}`);
+        void invoke("vault_direct_clear_receipt", { id: directReceipt.id });
+      }
       setLinkPane(false);
       setDirectRequestCode("");
       setDirectReceipt(null);
       setLinkError("");
+      setDirectCancelled(false);
     }
   }, [status?.unlocked, privateView]);
 
@@ -2258,12 +2356,13 @@ export default function App() {
     detailPane.current?.scrollTo({ top: 0, behavior: "auto" });
   };
 
-  async function linkMailspring() {
+  async function linkMailspring(mode: "verified" | "manual") {
     if (linking || busy || privateView || !status?.unlocked) return;
     setLinking(true);
     setLinkError("");
+    setDirectCancelled(false);
     try {
-      await invoke("vault_link_mailspring");
+      await invoke("vault_link_mailspring", { mode });
     } catch (error) {
       setLinkError(typeof error === "string" ? error : "Could not link Mailspring. Try again.");
     } finally {
@@ -2275,12 +2374,19 @@ export default function App() {
     if (!directRequestId || busy) return;
     void run(async () => {
       await invoke("vault_direct_cancel", { id: directRequestId });
+      setDirectRequestCode("");
+      setLinkError("");
+      setDirectCancelled(true);
+      setLinkPane(true);
     });
   }
 
   function approveDirectImport() {
-    const verifiedCode = directRequestCode.trim();
-    if (!directRequestId || !directAccountIds.length || verifiedCode.length !== 19 || busy || editing) return;
+    const verifiedCode = directRequest?.automatic ? "" : directRequestCode.trim();
+    if (!directRequestId || !directRequest || !directAccountIds.length || (!directRequest.automatic && verifiedCode.length !== 19) || busy || editing) return;
+    const receiptAccounts = accountsForSidebar.map(({ id, email }) => ({ id, email }));
+    const automatic = directRequest.automatic;
+    const receiverVerified = directRequest.receiverVerified;
     setTransferError("");
     void run(async () => {
       const code = await invoke<string>("vault_direct_approve", {
@@ -2288,8 +2394,21 @@ export default function App() {
         ids: directAccountIds,
         verifiedCode,
       });
-      setDirectReceipt({ code, count: directAccountIds.length });
-    }, setTransferError);
+      if (directAllowed.current) {
+        setDirectReceipt({ id: directRequestId, code, count: directAccountIds.length, automatic, receiverVerified, accounts: receiptAccounts });
+      } else {
+        void invoke("vault_direct_clear_receipt", { id: directRequestId });
+      }
+    }, (message) => {
+      if (!directAllowed.current) return;
+      if (message === "Transfer cancelled. No accounts were sent.") {
+        setLinkError("");
+        setDirectCancelled(true);
+        setLinkPane(true);
+      } else {
+        setTransferError(message);
+      }
+    });
   }
   useEffect(() => {
     if (!scrollAccount) return;
@@ -2709,8 +2828,7 @@ export default function App() {
                   onClick={() => {
                     setUnlockSettings(false);
                     setExportCollapsed(false);
-                    if (!directRequest) {
-                      setDirectReceipt(null);
+                    if (!directRequest && !directReceipt) {
                       setLinkPane(true);
                     }
                   }}
@@ -3297,6 +3415,7 @@ export default function App() {
               <aside
                 className="export-sidebar"
                 data-transfer-open={!exportCollapsed && (transfer || directRequest || linkPane || directReceipt) ? "" : undefined}
+                data-direct-transfer={!exportCollapsed && (directRequest || linkPane || directReceipt) ? "" : undefined}
                 aria-labelledby="export-heading"
               >
                 <div className="export-toolbar">
@@ -3343,47 +3462,152 @@ export default function App() {
                       height={96}
                       draggable={false}
                     />
-                    <p className="export-package-type">
-                      {directRequest || linkPane || directReceipt ? "Encrypted direct import" : <>Encrypted <code>.mailport</code> package</>}
-                    </p>
+                    {directRequest || linkPane || directReceipt ? (
+                      <div className="transfer-app-identity">
+                        <strong>Mailspring</strong>
+                        <span>Direct transfer</span>
+                      </div>
+                    ) : (
+                      <p className="export-package-type">Encrypted <code>.mailport</code> package</p>
+                    )}
                   </div>
                 )}
                 {!exportCollapsed && directReceipt ? (
                   <section className="transfer-panel" aria-labelledby="direct-receipt-heading">
                     <div className="transfer-content">
-                      <h3 id="direct-receipt-heading">Accounts sent</h3>
-                      <p>Enter this transfer code in Mailspring to import {directReceipt.count === 1 ? "the account" : `all ${directReceipt.count} accounts`}.</p>
-                      <code className="transfer-code">{directReceipt.code}</code>
+                      <h3 id="direct-receipt-heading" className="direct-status-heading" data-status={directStatus?.state ?? "waiting"}>
+                        {directStatus?.state === "complete" && <CheckCircle size={19} aria-hidden="true" />}
+                        {directStatus?.state === "complete" ? "Import complete" : directStatus?.state === "attention" ? "Accounts need attention" : directStatus?.state === "unavailable" ? "Check Mailspring" : "Waiting for import"}
+                      </h3>
+                      <div className="direct-import-status" role="status" aria-live="polite">
+                        {directStatus?.state === "complete" ? (
+                          <p>Mailspring saved {directStatus.saved} {directStatus.saved === 1 ? "account" : "accounts"}. Mail connections have not been checked.</p>
+                        ) : directStatus?.state === "attention" ? (
+                          <p>{directStatus.saved} saved{directStatus.failed ? `, ${directStatus.failed} failed` : ""}{directStatus.needsSignIn ? `, ${directStatus.needsSignIn} need sign-in` : ""}. Check Mailspring for details.</p>
+                        ) : directStatus?.state === "unavailable" ? (
+                          <p>Import status is unavailable. Check Mailspring to see whether the accounts were saved.</p>
+                        ) : (
+                          <p>{directReceipt.automatic ? `Sending ${directReceipt.count} ${directReceipt.count === 1 ? "account" : "accounts"} to Mailspring…` : `Paste this code in Mailspring to import ${directReceipt.count === 1 ? "your account" : `your ${directReceipt.count} accounts`}.`}</p>
+                        )}
+                      </div>
+                      {directStatus?.outcomes && <ul className="direct-outcomes" aria-label="Account import results">
+                        {directReceipt.accounts.map((account, index) => {
+                          const outcome = directStatus.outcomes?.[index];
+                          return outcome ? <li key={account.id}><span>{displayPrivate(account.email)}</span><strong>{outcome === "saved" ? "Saved" : outcome === "needs-sign-in" ? "Needs sign-in" : "Failed"}</strong></li> : null;
+                        })}
+                      </ul>}
+                      {!directReceipt.automatic && <><span className="transfer-code-label">Transfer code</span>
+                      <div className="transfer-code-wrapper">
+                        <code className="transfer-code">{directReceipt.code}</code>
+                        <button type="button" className="code-clipboard-button" aria-label="Copy transfer code" title="Copy transfer code" onClick={async () => {
+                          try {
+                            await writeText(directReceipt.code);
+                            toast.success("Transfer code copied.");
+                          } catch {
+                            toast.error("Could not copy the transfer code.");
+                          }
+                        }}><Copy size={17} /></button>
+                      </div>
+                      </>}
+                      {!directReceipt.automatic && directStatus?.state === "waiting" && (
+                        <small>The download works only with this request until it expires.</small>
+                      )}
+                      {directReceipt.automatic && directReceipt.receiverVerified && <button type="button" className="secondary" disabled={busy} onClick={() => { setTransferError(""); void run(async () => { await invoke("vault_open_mailspring", { id: directReceipt.id }); }, setTransferError); }}>Open Mailspring</button>}
+                      {transferError && <p className="transfer-error" role="alert">{displayError(transferError)}</p>}
                     </div>
-                    <footer className="export-footer transfer-actions">
-                      <button type="button" className="primary" onClick={() => setDirectReceipt(null)}>Done</button>
+                    <footer className="export-footer transfer-actions action-pair">
+                      <button
+                        type="button"
+                        className="secondary action-reveal"
+                        aria-label="Download encrypted package"
+                        disabled={busy}
+                        onClick={() => {
+                          setTransferError("");
+                          void run(async () => {
+                            const saved = await invoke<SavedTransfer | null>("vault_direct_save_package", { id: directReceipt.id });
+                            if (saved) toast.success("Encrypted package saved.");
+                          }, setTransferError);
+                        }}
+                      >
+                        <ArrowDownCircle size={16} />
+                        <ActionLabel><ArrowDownCircle size={16} />Download</ActionLabel>
+                      </button>
+                      <button
+                        type="button"
+                        className="primary action-reveal"
+                        data-action-expanded=""
+                        aria-label={!directStatus || directStatus.state === "waiting" ? "Hide transfer" : "Done"}
+                        title={!directStatus || directStatus.state === "waiting" ? "Hide transfer" : "Done"}
+                        disabled={busy}
+                        onClick={() => {
+                          if (!directStatus || directStatus.state === "waiting") {
+                            setExportCollapsed(true);
+                            return;
+                          }
+                          toast.dismiss(`direct-import-${directReceipt.id}`);
+                          void invoke("vault_direct_clear_receipt", { id: directReceipt.id });
+                          setDirectReceipt(null);
+                        }}
+                      >
+                        <Icon name="check" size={16} />
+                        <ActionLabel><Icon name="check" size={16} />{!directStatus || directStatus.state === "waiting" ? "Hide" : "Done"}</ActionLabel>
+                      </button>
                     </footer>
                   </section>
                 ) : !exportCollapsed && directRequest ? (
                   <section className="transfer-panel" aria-labelledby="direct-transfer-heading">
                     <div className="transfer-content">
-                      <h3 id="direct-transfer-heading">Send to Mailspring</h3>
+                      <h3 id="direct-transfer-heading">{!directRequest.automatic ? "Manual pairing with Mailspring" : directAccountIds.length ? "Confirm and send" : "Choose accounts"}</h3>
                       {directRequest.receiverVerified && <small>Receiving app verified by macOS</small>}
                       {directRequest.accounts.length === 0 ? (
                         <p>Add an account in MailPort to continue.</p>
                       ) : directAccountIds.length === 0 ? (
-                        <p>Use the account checkboxes to select what to send.</p>
+                        <p>Select the accounts you want to bring to Mailspring.</p>
                       ) : (
-                        <p>{directAccountIds.length} {directAccountIds.length === 1 ? "account" : "accounts"} ready to send.</p>
+                        <p>{directAccountIds.length} {directAccountIds.length === 1 ? "account" : "accounts"} selected. {directRequest.automatic ? "Approve with Touch ID or your Mac password." : "Paste the request code from Mailspring to continue."}</p>
                       )}
-                      <Field label="Request code from Mailspring">
-                        <input
-                          value={directRequestCode}
-                          maxLength={19}
-                          spellCheck={false}
-                          autoComplete="off"
-                          disabled={busy}
-                          onChange={(event) => setDirectRequestCode(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") approveDirectImport();
-                          }}
-                        />
-                      </Field>
+                      {accountsForSidebar.some((account) => account.requiresSignIn) && (
+                        <small>Accounts using OAuth need a separate sign-in in Mailspring.</small>
+                      )}
+                      <small>Mailspring will store the selected settings and passwords.</small>
+                      {!directRequest.automatic && <div className="field">
+                        <label htmlFor="direct-request-code">Request code from Mailspring</label>
+                        <div className="request-code-input">
+                          <input
+                            id="direct-request-code"
+                            value={directRequestCode}
+                            maxLength={19}
+                            spellCheck={false}
+                            autoComplete="off"
+                            disabled={busy}
+                            onChange={(event) => setDirectRequestCode(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") approveDirectImport();
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="code-clipboard-button request-code-paste"
+                            aria-label="Paste request code"
+                            title="Paste request code"
+                            disabled={busy}
+                            onClick={async () => {
+                              try {
+                                const code = (await readText()).trim();
+                                if (!/^[a-f\d]{4}(?:-[a-f\d]{4}){3}$/i.test(code)) {
+                                  toast.error("Clipboard does not contain a request code.");
+                                  return;
+                                }
+                                setDirectRequestCode(code.toUpperCase());
+                              } catch {
+                                toast.error("Could not read the clipboard. Paste the code manually.");
+                              }
+                            }}
+                          >
+                            <ClipboardPaste size={17} />
+                          </button>
+                        </div>
+                      </div>}
                       {transferError && <p className="transfer-error" role="alert">{displayError(transferError)}</p>}
                     </div>
                     <footer className="export-footer transfer-actions action-pair">
@@ -3391,12 +3615,12 @@ export default function App() {
                         className="primary action-reveal"
                         data-action-expanded=""
                         type="button"
-                        disabled={!directAccountIds.length || directRequestCode.trim().length !== 19 || busy || editing}
-                        aria-label="Approve import"
+                        disabled={!directAccountIds.length || (!directRequest.automatic && directRequestCode.trim().length !== 19) || busy || editing}
+                        aria-label="Send accounts"
                         onClick={approveDirectImport}
                       >
                         <Icon name="check" size={16} />
-                        <ActionLabel>{busy ? <LoadingLabel>Preparing…</LoadingLabel> : "Approve import"}</ActionLabel>
+                        <ActionLabel>{busy ? <LoadingLabel>Preparing…</LoadingLabel> : "Send accounts"}</ActionLabel>
                       </button>
                       <button
                         className="icon-button action-reveal action-cancel transfer-cancel"
@@ -3413,8 +3637,17 @@ export default function App() {
                 ) : !exportCollapsed && linkPane ? (
                   <section className="transfer-panel" aria-labelledby="link-app-heading">
                     <div className="transfer-content">
-                      <h3 id="link-app-heading">Link email app</h3>
-                      <p>Keep the Mailspring preview open. You’ll approve the accounts here.</p>
+                      <h3 id="link-app-heading">{directCancelled ? "Transfer cancelled" : "Connect your email app"}</h3>
+                      <p role="status">
+                        {directCancelled ? "No accounts were sent. Your selection is ready to try again." :
+                         linking ? "Waiting for Mailspring…" :
+                         discovery === "verified" ? "Mailspring is ready. Review your selection before sending." :
+                         discovery === "installed" ? "MailPort will open the Mailspring preview." :
+                         discovery === "manual" ? "This preview requires a request code from Mailspring." :
+                         discovery === "untrusted" ? "Mailspring could not be verified. Use an encrypted file instead." :
+                         discovery === "unavailable" ? "Open the Mailspring preview or use an encrypted file." : "Checking this Mac…"}
+                      </p>
+                      {hasSelection && <button type="button" className="secondary" disabled={busy || linking || editing} onClick={() => { setLinkPane(false); openTransfer(); }}>Use encrypted file</button>}
                       {linkError && <p className="transfer-error" role="alert">{displayError(linkError)}</p>}
                     </div>
                     <footer className="export-footer transfer-actions action-pair">
@@ -3422,19 +3655,19 @@ export default function App() {
                         className="primary action-reveal"
                         data-action-expanded=""
                         type="button"
-                        disabled={linking || busy || editing}
-                        aria-label={linking ? "Linking Mailspring" : "Link Mailspring"}
-                        onClick={() => void linkMailspring()}
+                        disabled={linking || busy || editing || discovery === "untrusted"}
+                        aria-label={linking ? "Connecting to Mailspring" : discovery === "manual" ? "Pair with a code" : directCancelled ? "Try again" : "Continue with Mailspring"}
+                        onClick={() => void linkMailspring(discovery === "manual" ? "manual" : "verified")}
                       >
                         <Icon name="mail" size={16} />
-                        <ActionLabel>{linking ? <LoadingLabel>Linking…</LoadingLabel> : "Link Mailspring"}</ActionLabel>
+                        <ActionLabel>{linking ? <LoadingLabel>Connecting…</LoadingLabel> : discovery === "manual" ? "Pair with a code" : directCancelled ? "Try again" : "Continue with Mailspring"}</ActionLabel>
                       </button>
                       <button
                         className="icon-button action-reveal action-cancel transfer-cancel"
                         type="button"
                         aria-label="Close app linking"
                         disabled={linking}
-                        onClick={() => setLinkPane(false)}
+                        onClick={() => { setDirectCancelled(false); setLinkPane(false); }}
                       >
                         <Icon name="close" size={16} />
                         <ActionLabel>Cancel</ActionLabel>
@@ -3534,11 +3767,37 @@ export default function App() {
                     </footer>
                   </section>
                 ) : (
-                  <footer className="export-footer">
+                  <footer className="export-footer export-options">
+                    {isMac && !exportCollapsed && hasSelection && !privateView && (
+                      <>
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={busy || editing || linking || discovery === "untrusted"}
+                          onClick={() => {
+                            setLinkError("");
+                            setLinkPane(true);
+                            if (discovery === "verified" || discovery === "installed") {
+                              void linkMailspring("verified");
+                            }
+                          }}
+                        >
+                          <Icon name="mail" size={16} />
+                          {discovery === "manual" ? "Mailspring transfer options" : "Send to Mailspring"}
+                        </button>
+                        <small role="status" className="destination-status">
+                          {discovery === "verified" ? "Verified on this Mac" :
+                           discovery === "manual" ? "Preview available · Codes required" :
+                           discovery === "installed" ? "Installed on this Mac" :
+                           discovery === "untrusted" ? "App verification failed" :
+                           discovery === "unavailable" ? "Open the Mailspring preview" : "Checking this Mac…"}
+                        </small>
+                      </>
+                    )}
                     <button
                       id="export-accounts"
                       data-control-glass
-                      className={`export-action ${exportCollapsed ? "icon-button" : "secondary"}`}
+                      className={exportCollapsed ? "export-action icon-button" : "secondary"}
                       aria-label={
                         exportCollapsed
                           ? transfer || directRequest || linkPane || directReceipt ? "Show transfer" : `Export ${selectedAccounts.length} selected accounts`
@@ -3555,7 +3814,7 @@ export default function App() {
                       <Icon name="export" size={16} />
                       {!exportCollapsed && (
                         <>
-                          Export
+                          Export file
                           <span className="selection-count">{selectedAccounts.length}</span>
                         </>
                       )}

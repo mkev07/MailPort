@@ -24,9 +24,9 @@ The script checks the exact commit and clean working tree, applies the preview
 patch, and builds its local SDK bundle. It builds the bundle before applying the
 patch and refuses to overwrite an existing bundle. If applying or copying fails,
 inspect the checkout before retrying; it may contain a partially prepared preview.
-The patch includes a test-only onboarding
-bypass and disables automatic login-item changes only when the preview is enabled
-for a development build with an explicit profile path.
+The patch includes a test-only onboarding bypass for the explicit development
+profile and the dedicated Mac preview. It disables automatic login-item changes
+while the preview is enabled.
 Use a dedicated Mailspring profile and test mailboxes when evaluating this integration.
 
 Install dependencies from inside the Mailspring checkout. The clean macOS
@@ -53,23 +53,79 @@ and credentials.
 
 ### Direct import on Mac
 
-1. Keep the Mailspring preview running.
-2. Unlock MailPort Vault and choose **Link email app → Link Mailspring**.
-3. Copy the **Request code** from Mailspring into MailPort. Select the accounts,
-   then click **Approve import** in the right sidebar and confirm the macOS prompt.
-4. Enter the **Transfer code** shown in MailPort into Mailspring and click
-   **Import accounts**. Finish any provider sign-in in Mailspring.
+1. Unlock MailPort and select the accounts in the account list.
+2. Choose **Send to Mailspring**. A paired build shows **Verified on this Mac**
+   when running, or **Installed on this Mac** if it needs to launch.
+3. Review the selection and click **Send accounts**. Confirm with Touch ID
+   or your Mac password. Mailspring can keep the credentials you share.
+4. Check the result for each account in MailPort. **Saved** confirms local
+   storage. **Needs sign-in** means you must complete provider setup in
+   Mailspring. **Failed** means the account needs attention. **Open Mailspring**
+   brings the preview forward.
 
-You can also start from **Import from MailPort → Open MailPort** in Mailspring.
-The apps exchange the encrypted package over a local socket. The request code
-verifies which app session receives the accounts. The transfer code verifies
-the package before Mailspring saves it. **Create import request** still starts
-the encrypted file transfer route.
+In the ordinary development checkout, choose **Mailspring transfer options**
+and then **Pair with a code**. Copy the **Request code**
+from Mailspring into MailPort before approval. After approval, paste the
+**Transfer code** into Mailspring and choose **Import accounts**.
+You can also start this route from **Import from MailPort → Pair with MailPort using codes**
+in Mailspring. The optional `MAILPORT_DIRECT_RECEIVER_REQUIREMENT` pin on
+this route never removes the comparisons.
 
-An identity test build can additionally pin a receiving app's macOS code-signing
-requirement with `MAILPORT_DIRECT_RECEIVER_REQUIREMENT`. With a pin configured,
-Vault rejects sockets that fail Apple's requirement check against the
-kernel's peer audit token. The preview links a running Mailspring instance.
+Use **Create import request** in Mailspring and **Export file** in MailPort
+for the original encrypted file route. Each package belongs to one expiring
+request. Downloading it does not create a reusable backup.
+
+### Build a paired local preview
+
+This pairing is for local development with an Apple Development identity.
+It requires a prepared checkout with dependencies, executable `app/mailsync`,
+the Xcode command line tools and Node 22.12 or newer. The packaging script
+uses the pinned upstream build hooks, a separate app identifier, Electron
+archive integrity checks and hardened runtime. It does not publish or notarize
+the apps. The dedicated preview stores its data under
+`~/Library/Application Support/org.mailport.mailspring-preview`.
+
+From MailPort's root, set `checkout` to the prepared Mailspring directory.
+Use the 40-character fingerprint of your Apple Development identity from
+`security find-identity -v -p codesigning`. No private key is exported.
+
+```sh
+checkout=/path/to/Mailspring
+export MAILPORT_DEVELOPMENT_IDENTITY='<Apple Development fingerprint>'
+node integrations/mailspring/build-verifier.mjs "$checkout" \
+  "anchor apple generic and certificate leaf = H\"$MAILPORT_DEVELOPMENT_IDENTITY\""
+node integrations/mailspring/package-mac-preview.mjs "$checkout"
+```
+
+Copy the printed preview app into `~/Applications` without changing its name.
+Rebuild Vault against that exact app after every receiver rebuild. Run these
+commands in the same shell and stop if a check fails.
+
+```sh
+set -e
+app="$HOME/Applications/Mailspring MailPort Preview.app"
+codesign --verify --deep --strict "-R=identifier \"org.mailport.mailspring-preview\" and anchor apple generic and certificate leaf = H\"$MAILPORT_DEVELOPMENT_IDENTITY\"" "$app"
+hash=$(codesign -dv --verbose=4 "$app" 2>&1 | sed -n 's/^CDHash=//p')
+test "${#hash}" = 40
+export MAILPORT_MAILSPRING_APP_REQUIREMENT="cdhash H\"$hash\""
+npm run vault:build -- --bundles app
+vault="target/release/bundle/macos/MailPort Vault.app"
+codesign --force --options runtime --timestamp=none --entitlements apps/vault/src-tauri/Entitlements.plist --sign "$MAILPORT_DEVELOPMENT_IDENTITY" "$vault"
+codesign --verify --strict "$vault"
+open "$vault"
+```
+
+The verified route uses a separate same-user Unix socket. Vault checks the
+main process against its embedded requirement and Mailspring checks Vault's
+identifier and certificate with a bundled native helper. Both use the kernel's
+peer audit token. They check again at delivery. The receiver supplies its
+one-use request over this connection. After local approval, Vault sends a
+four-byte big-endian package length, the 19-byte package code, and the original
+encrypted package. The SDK checks the code and request binding before saving.
+The response carries counts and ordered outcomes without account identifiers.
+Discovery alone cannot release credentials. Never pin a generic Electron
+binary or accept a signing requirement supplied by a peer.
+
 
 If a save fails while the request is still open, retry the same package after
 resolving the storage error. After Mailspring restarts, create a new request and
@@ -105,6 +161,12 @@ In PowerShell, run each case and stop on the first failure:
   if ($LASTEXITCODE -ne 0) { throw "Mailspring check failed: $_" }
 }
 ```
+
+On macOS, run `node integrations/mailspring/check-import-ui.cjs /path/to/Mailspring verified`
+to exercise the authenticated transport. A temporary verifier on a private
+test socket accepts the exact test runner. This exercises the real SDK,
+onboarding renderer and credential read-back with synthetic data. It does
+not drive Touch ID or the Vault UI.
 
 Each check uses its own temporary profile. The crash cases kill only their own
 Electron process just before or just after replacing the configuration file.

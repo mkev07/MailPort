@@ -594,6 +594,51 @@ pub struct SavedTransfer {
     folder_name: Option<String>,
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) async fn save_direct_package(
+    app: AppHandle,
+    package: String,
+) -> Result<Option<SavedTransfer>> {
+    blocking(move || {
+        let state = app.state::<VaultState>();
+        let generation = with_session(&app, |_, _| {
+            Ok(state.lock_generation.load(Ordering::Relaxed))
+        })?;
+        let path = transfer_file_dialog(&app)
+            .set_title("Save the .mailport export")
+            .set_file_name("MailPort-accounts.mailport")
+            .add_filter("Encrypted MailPort package", &["mailport"])
+            .blocking_save_file();
+        let Some(path) = path else {
+            return Ok(None);
+        };
+        let path = path
+            .into_path()
+            .map_err(|_| "Choose a local file destination.")?;
+        if path == state.path
+            || (path.exists() && path.canonicalize().ok() == state.path.canonicalize().ok())
+        {
+            return Err("Choose a destination outside the vault's own file.".into());
+        }
+        with_session(&app, |_, _| {
+            state.check_lock_generation(generation)?;
+            mailport_core::write_encrypted(&path, &package)?;
+            Ok(Some(SavedTransfer {
+                code: package_code(&package),
+                file_name: path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "MailPort-accounts.mailport".into()),
+                folder_name: path
+                    .parent()
+                    .and_then(|folder| folder.file_name())
+                    .map(|name| name.to_string_lossy().into_owned()),
+            }))
+        })
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn vault_export(
     app: AppHandle,

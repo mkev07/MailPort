@@ -19,6 +19,7 @@
     "check:session": "cargo test -p mailport --lib vault::tests"
   },
   "devDependencies": {
+    "@electron/fuses": "2.1.3",
     "esbuild": "^0.28.2"
   }
 }
