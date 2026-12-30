@@ -40,6 +40,12 @@ MailPort uses [Sonner](https://github.com/emilkowalski/sonner) under the MIT
 license. See sonner.txt in the bundled licenses directory (source:
 licenses/sonner.txt).
 
+## Tauri Clipboard Manager
+
+MailPort Vault uses Tauri Clipboard Manager 2.3.2 under the MIT license.
+See tauri-clipboard-manager-MIT.txt in the bundled licenses directory.
+[Source and license](https://github.com/tauri-apps/plugins-workspace/tree/clipboard-manager-v2.3.2/plugins/clipboard-manager).
+
 ## Gravatar Quick Editor
 
 MailPort Vault bundles Gravatar Quick Editor 0.8.0 by Automattic Inc. under

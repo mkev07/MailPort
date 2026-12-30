@@ -149,6 +149,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filename(WINDOW_STATE_FILE)
@@ -203,9 +204,19 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             direct_import::vault_link_mailspring,
             #[cfg(target_os = "macos")]
+            direct_import::vault_discover_mailspring,
+            #[cfg(target_os = "macos")]
+            direct_import::vault_open_mailspring,
+            #[cfg(target_os = "macos")]
             direct_import::vault_direct_approve,
             #[cfg(target_os = "macos")]
             direct_import::vault_direct_cancel,
+            #[cfg(target_os = "macos")]
+            direct_import::vault_direct_save_package,
+            #[cfg(target_os = "macos")]
+            direct_import::vault_direct_import_status,
+            #[cfg(target_os = "macos")]
+            direct_import::vault_direct_clear_receipt,
             vault::vault_load_import_request,
             vault::vault_export,
             vault::vault_save_profile,

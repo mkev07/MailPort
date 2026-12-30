@@ -10,7 +10,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const root = fs.realpathSync(process.argv[2]);
 const mode = process.argv[3] || 'success';
-assert.ok(['success', 'provider-sign-in', 'write-error', 'crash-before', 'crash-after', 'legacy-orphan', 'credential-conflict', 'credential-race'].includes(mode));
+assert.ok(['verified', 'success', 'provider-sign-in', 'write-error', 'crash-before', 'crash-after', 'legacy-orphan', 'credential-conflict', 'credential-race'].includes(mode));
 const mailspring = createRequire(path.join(root, 'package.json'));
 const { _electron } = mailspring('playwright');
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mailport-ui-test-'));
@@ -123,14 +123,14 @@ async function prepare(page, accounts) {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [files.transfer] });
   }, { request, transfer });
   await page.getByRole('button', { name: 'Create import request' }).click();
-  await page.getByText('Request code:').waitFor();
+  await page.locator('.mailport-request-code').waitFor();
   const result = spawnSync(path.join(__dirname, '../../target/debug/examples', binary), ['seal-transfer'], {
     input: JSON.stringify({ requestFile: fs.readFileSync(request, 'utf8'), accounts, ids: accounts.map(account => account.id) }),
     encoding: 'utf8', timeout: 30000,
   });
   assert.equal(result.status, 0, 'Rust transfer generation failed');
   const sealed = JSON.parse(result.stdout);
-  assert.ok((await page.getByText('Request code:').innerText()).includes(sealed.verificationCode));
+  assert.ok((await page.locator('.mailport-request-code').innerText()).includes(sealed.verificationCode));
   fs.writeFileSync(transfer, sealed.package, { mode: 0o600 });
   await page.getByRole('button', { name: 'Open .mailport file' }).click();
   await page.getByText('Transfer code:').waitFor();
@@ -255,6 +255,83 @@ async function interruptWrite() {
   }, { failure: mode, marker: interruptionPath });
 }
 
+// Exercise the packaged receiver's transport and real onboarding renderer in
+// a disposable development profile. Only this test socket trusts the test
+// runner's exact code hash. No Vault app, unlock, or real mailboxes are used.
+async function verifiedImport(page) {
+  assert.equal(process.platform, 'darwin');
+  const net = require('node:net');
+  const { buildSync } = require('esbuild');
+  const { execFileSync } = require('node:child_process');
+  const { randomUUID } = require('node:crypto');
+  const endpoint = path.join('/tmp', 'mailport-' + randomUUID() + '.sock');
+  const transport = path.join(profile, 'transport.cjs');
+  const display = spawnSync('/usr/bin/codesign', ['-dv', '--verbose=4', process.execPath], { encoding: 'utf8' });
+  const hash = /^CDHash=([0-9a-f]{40})$/m.exec(display.stderr)?.[1];
+  assert.ok(hash);
+  execFileSync('/usr/bin/clang', [
+    '-framework', 'Security', '-framework', 'CoreFoundation',
+    '-DMAILPORT_VAULT_REQUIREMENT=' + JSON.stringify('cdhash H"' + hash + '"'),
+    path.join(__dirname, 'verify-vault.c'), '-o', path.join(profile, 'mailport-verify-vault'),
+  ]);
+  buildSync({
+    entryPoints: [path.join(root, 'app/src/browser/mailport-verified.ts')],
+    bundle: true, platform: 'node', external: ['electron'], outfile: transport,
+    define: { 'process.resourcesPath': JSON.stringify(profile) },
+  });
+  await app.evaluate(async ({ app: electron }, { endpoint, transport, profile }) => {
+    if (electron.isPackaged || electron.getPath('userData') !== profile) throw new Error('Expected test profile');
+    const local = process.getBuiltinModule('node:module').createRequire(transport);
+    const { verifiedInvitation } = local(transport);
+    const listener = process.getBuiltinModule('node:net').createServer(socket => {
+      verifiedInvitation(socket, () => global.application.windowManager.get('onboarding').browserWindow.webContents);
+    });
+    await new Promise((resolve, reject) => {
+      listener.once('error', reject);
+      listener.listen(endpoint, () => {
+        process.getBuiltinModule('node:fs').chmodSync(endpoint, 0o600);
+        resolve();
+      });
+    });
+    electron.once('before-quit', () => listener.close());
+  }, { endpoint, transport, profile });
+
+  const socket = net.createConnection(endpoint);
+  socket.setTimeout(15000, () => socket.destroy(new Error('Verified import timed out')));
+  const chunks = socket[Symbol.asyncIterator]();
+  async function frame() {
+    let data = Buffer.alloc(0);
+    while (data.length < 4 || data.length < data.readUInt32BE() + 4) {
+      const chunk = await chunks.next();
+      assert.ok(!chunk.done, 'Connection closed before the expected frame');
+      data = Buffer.concat([data, chunk.value]);
+      assert.ok(data.length <= 4100);
+    }
+    assert.equal(data.readUInt32BE(), data.length - 4);
+    return data.subarray(4).toString('utf8');
+  }
+  try {
+    socket.write('mailport-auto-v1\n');
+    const requestFile = await frame();
+    const accounts = [oauth, sample];
+    const sealed = JSON.parse(execFileSync(path.join(__dirname, '../../target/debug/examples', binary), ['seal-transfer'], {
+      input: JSON.stringify({ requestFile, accounts, ids: accounts.map(a => a.id) }), encoding: 'utf8',
+    }));
+    const header = Buffer.alloc(4);
+    header.writeUInt32BE(Buffer.byteLength(sealed.package));
+    socket.write(Buffer.concat([header, Buffer.from(sealed.packageCode), Buffer.from(sealed.package)]));
+    assert.deepEqual(JSON.parse(await frame()), {
+      saved: 1, needsSignIn: 1, failed: 0, outcomes: ['needs-sign-in', 'saved'],
+    });
+    await page.getByRole('region', { name: 'Sign in separately' }).waitFor();
+    assert.equal(await page.locator('#mailport-transfer-code, .mailport-request-code').count(), 0);
+    await assertSaved([sample]);
+    console.log('Verified transport passed with saved credentials and pending OAuth in selection order.');
+  } finally {
+    socket.destroy();
+  }
+}
+
 async function main() {
   await launch();
   if (mode === 'legacy-orphan' || mode === 'credential-conflict') {
@@ -270,6 +347,7 @@ async function main() {
   }
 
   const page = await importPage();
+  if (mode === 'verified') return verifiedImport(page);
   const selected = mode === 'provider-sign-in' ? [oauth, sample] : mode === 'success' ? [sample, another] : [sample];
   await prepare(page, selected);
   const before = fs.readFileSync(configPath, 'utf8');

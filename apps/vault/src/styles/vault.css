@@ -1020,6 +1020,63 @@ html.has-native-glass .vault-app {
   font-family: var(--vault-mono);
   font-size: 0.6875rem;
 }
+.export-sidebar[data-direct-transfer] .export-package {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 12px 18px;
+  padding: 10px;
+  border: 1px solid var(--vault-border);
+  border-radius: 12px;
+  background: var(--vault-field);
+}
+.export-sidebar[data-direct-transfer] .export-package-icon {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+}
+.transfer-app-identity {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+  font-size: 0.8125rem;
+}
+.transfer-app-identity span {
+  color: var(--vault-muted);
+  font-size: 0.6875rem;
+}
+.export-sidebar[data-direct-transfer] .transfer-panel {
+  flex: 1;
+  max-block-size: none;
+  min-block-size: 0;
+}
+.export-sidebar[data-direct-transfer] .transfer-content {
+  gap: 12px;
+  padding: 4px 16px 16px;
+}
+.export-sidebar[data-direct-transfer] .transfer-content h3 {
+  font-size: 1rem;
+}
+.direct-status-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.direct-status-heading[data-status="complete"] svg {
+  flex: none;
+  color: var(--vault-check-fill);
+}
+.export-sidebar[data-direct-transfer] .transfer-content p {
+  line-height: 1.5;
+}
+.transfer-code-label {
+  color: var(--vault-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.export-sidebar[data-direct-transfer] .transfer-code {
+  padding-block: 10px;
+}
 .transfer-flying-icon {
   position: fixed;
   z-index: 40;
@@ -1429,6 +1486,50 @@ a:focus-visible {
 .field > span {
   font-weight: 500;
   color: var(--vault-muted);
+}
+.field > label {
+  font-weight: 500;
+  color: var(--vault-muted);
+}
+.request-code-input {
+  position: relative;
+}
+.request-code-input input {
+  padding-inline-end: 44px;
+  font-family: var(--vault-mono);
+}
+.request-code-paste {
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 1px;
+  height: 34px;
+}
+.code-clipboard-button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--vault-muted);
+}
+.code-clipboard-button:hover:not(:disabled) {
+  background: var(--vault-hover);
+  color: var(--vault-text);
+}
+.transfer-code-wrapper {
+  position: relative;
+}
+.transfer-code-wrapper .transfer-code {
+  padding-inline: 38px;
+}
+.transfer-code-wrapper .code-clipboard-button {
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 50%;
+  height: 30px;
+  transform: translateY(-50%);
 }
 .field:focus-within > span {
   color: var(--vault-text);
@@ -2365,6 +2466,34 @@ input[name="reference"],
   color: var(--vault-muted);
   font-size: 0.8125rem;
 }
+.vault-toast [data-content] {
+  flex: 1;
+  min-width: 0;
+}
+.vault-toast [data-button] {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--vault-control-border);
+  border-radius: 8px;
+  color: var(--vault-text);
+  background: var(--vault-raised);
+}
+.vault-toast [data-button]:hover {
+  background: var(--vault-hover);
+}
+.vault-toast [data-close-button] {
+  position: absolute;
+  inset: -8px auto auto -8px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--vault-control-border);
+  border-radius: 50%;
+  background: var(--vault-panel);
+  color: var(--vault-text);
+}
 @media (prefers-reduced-transparency: reduce) {
   [data-sonner-toast].vault-toast {
     background: var(--vault-panel);
@@ -2710,4 +2839,40 @@ html.has-vault-control-glass :is(.account-profile-options, .vault-dialog[data-na
 .vault-app:has(.account-drag-card),
 .vault-app:has(.account-drag-card) * {
   cursor: grabbing !important;
+}
+
+.export-footer.export-options {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.destination-status {
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--vault-muted);
+  margin-bottom: 4px;
+}
+
+.direct-outcomes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.direct-outcomes li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.direct-outcomes li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.direct-outcomes li strong {
+  flex-shrink: 0;
 }

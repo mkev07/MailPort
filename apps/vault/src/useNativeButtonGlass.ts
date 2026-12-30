@@ -230,7 +230,7 @@ export function useNativeButtonGlass() {
               (dialog ?? app!).querySelectorAll<HTMLElement>(
                 dialog
                   ? "button, .profile-preview .profile-avatar"
-                  : "button:not(.account-heading-select, .account-button, .account-passport, .profile-link, .auto-lock-pause, .privacy-toggle), .privacy-toggle:is(:hover, :focus-visible), .auto-lock-control.is-revealed .auto-lock-pause, .profile-sidebar .profile-link .profile-avatar, .appearance-slider-track",
+                  : "button:not(.account-heading-select, .account-button, .account-passport, .profile-link, .auto-lock-pause, .privacy-toggle, .code-clipboard-button), .privacy-toggle:is(:hover, :focus-visible), .auto-lock-control.is-revealed .auto-lock-pause, .profile-sidebar .profile-link .profile-avatar, .appearance-slider-track",
               ),
             ),
           ]
