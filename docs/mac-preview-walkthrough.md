@@ -34,9 +34,11 @@ to a notarized distribution build.
    choose the two test accounts, select **Send accounts**, and approve.
 2. Confirm Mailspring shows both accounts and Vault shows the matching
    receipt. Quit and reopen Mailspring and check the accounts are still there.
-3. Repeat from Vault using **Link email app** in a fresh test profile.
-   Check the reported results in both apps. The same account should not
-   appear twice if you retry in the original profile.
+3. Use a fresh Mailspring test profile for the Vault-first run. In Vault,
+   choose **Link email app → Continue with Mailspring**. Select the same two
+   accounts, choose **Send accounts**, and approve. Check the results in both
+   apps. Repeat in the original profile and confirm that neither account is
+   duplicated.
 4. Start another request, cancel it before approval, and check both apps
    report cancellation. Repeat by locking Vault during review. Reopen Vault
    and retry. Record where recovery starts and whether the client changed.
