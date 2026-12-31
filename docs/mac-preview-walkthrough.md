@@ -6,7 +6,7 @@ signing team, and the exact Mailspring preview paired with it. Use a disposable
 macOS account and Mailspring profile with test mailboxes only.
 
 The [current local development pair](validation/macos-release.md#current-walkthrough-pair)
-uses MailPort revision `cfb46b2`. Use the pair verifier in step 2 for
+uses MailPort revision `287f929`. Use the pair verifier in step 2 for
 this development build. The release archive verifier in step 1 applies
 to a notarized distribution build.
 

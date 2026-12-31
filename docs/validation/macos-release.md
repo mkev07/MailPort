@@ -195,7 +195,7 @@ Apple Silicon. Both bundles reported Team ID `UYVH33TFF7`.
 
 Runtime acceptance and distribution verification remain open.
 
-### Current walkthrough pair
+### Walkthrough pair from cfb46b2
 
 Both Apple Development previews were rebuilt with the MailPort changes from
 `cfb46b2`, which passed all 17 hosted checks. The Vault ZIP SHA-256 is
@@ -243,6 +243,20 @@ were verified after packaging, and the bundle passed strict signature
 verification. Optional Mailspring local AI libraries in the Apple Silicon
 bundle require macOS 14. Runtime acceptance on older macOS releases is
 still open.
+
+### Current walkthrough pair
+
+The local development pair uses the packaging and verifier changes from
+`287f929`. Vault was rebuilt against the updated Mailspring signature.
+Both signatures and embedded pairing requirements verified after
+extracting the ZIPs. All eight Vault notices matched their sources.
+The Mailspring app declares macOS 13.5 and includes the Mantle and
+ReactiveObjC notices. Runtime acceptance remains deferred.
+
+| Archive | SHA-256 |
+| --- | --- |
+| `MailPort-Vault-dev-287f929.zip` | `dfcb7fa2a57da9c867e11ae5204ad95c0100242a2035d49e8ad2a1ec7aace8f4` |
+| `Mailspring-MailPort-dev-287f929.zip` | `49d2b4173ad0b262a4b8a3c784660dc025024b309a787bc01402228f45225dbe` |
 
 ## Local manual signed-update policy (proposed)
 
