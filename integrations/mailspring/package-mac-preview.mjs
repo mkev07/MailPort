@@ -53,6 +53,9 @@ try {
     [join(checkout, 'LICENSE.md'), 'Mailspring-LICENSE.md'],
     [join(electronDist, 'LICENSE'), 'Electron-LICENSE.txt'],
     [join(electronDist, 'LICENSES.chromium.html'), 'Chromium-LICENSES.html'],
+    // Refresh these notices when the pinned Electron dependency changes.
+    [fileURLToPath(new URL('./licenses/Mantle-MIT.md', import.meta.url)), 'Mantle-MIT.md'],
+    [fileURLToPath(new URL('./licenses/ReactiveObjC-MIT.md', import.meta.url)), 'ReactiveObjC-MIT.md'],
     [join(mailport, 'LICENSE'), 'MailPort-MIT.txt'],
     [join(mailport, 'packages/sdk/THIRD_PARTY_NOTICES.md'), 'MailPort-SDK-NOTICES.md'],
   ]) {

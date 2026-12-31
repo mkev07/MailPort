@@ -217,6 +217,23 @@ their ZIP archives into a fresh directory.
 This pair includes the approval guard, ordered mixed import results and
 Mailspring focus fix. Live acceptance remains deferred.
 
+### Native dependencies in the current development pair
+
+The Vault executable's dynamic links resolve to macOS system frameworks
+and libraries, including WebKit, LocalAuthentication and Security. The
+Mailspring bundle contains Electron Framework, Mantle, ReactiveObjC and
+Squirrel. Electron 44.11.4's notice HTML includes Squirrel. Packaging now
+also stages the MIT notices from Electron's pinned
+[Mantle](https://github.com/Mantle/Mantle/blob/2a8e2123a3931038179ee06105c9e6ec336b12ea/LICENSE.md)
+and [ReactiveObjC](https://github.com/ReactiveCocoa/ReactiveObjC/blob/74ab5baccc6f7202c8ac69a8d1e152c29dc1ea76/LICENSE.md)
+source revisions. A separate signed packaging run verified both additions
+byte for byte and passed strict signature verification. The archived
+`cfb46b2` development pair predates those two notice files. Both slices of the bundled Mailsync executable dynamically link
+macOS system libraries and frameworks. This inspection covers Mach-O
+linkage and framework packaging. Statically linked and bundled JavaScript
+components still need reconciliation against their license inventories
+for the distribution artifacts.
+
 ## Local manual signed-update policy (proposed)
 
 **Status: proposal only.** MailPort currently documents building, Developer ID

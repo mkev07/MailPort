@@ -30,13 +30,19 @@ bash scripts/check-release-artifacts.sh "$evidence_dir/evidence"
 The check records a lockfile-based npm SBOM, Cargo dependency metadata,
 per-target Rust dependency and declared-license inventories, the SDK file list
 and provenance. The Rust inventories cover the locked normal dependency graph
-for Apple Silicon macOS, x64 Windows and x64 Linux. Actual bundle contents and
-license obligations still require artifact review. The check compares two SDK packs from the same
-checkout, verifies both entry points and notices are present, and checks that
-the package is private. The CI job uploads the evidence files separately
-from the packages. The local run passed and npm reported zero runtime
-advisories. Native artifact inventories, Rust advisory triage, and
-repository secret-scanning verification remain release checks.
+for Apple Silicon macOS, x64 Windows and x64 Linux. The check compares
+two SDK packs from the same checkout, verifies both entry points and
+notices are present, and checks that the package is private.
+
+The [hosted release evidence job](https://github.com/mkev07/MailPort/actions/runs/52981017635)
+uploaded the inventories and provenance for `376f897`. The push and pull
+request jobs produced identical SDK package and lockfile digests. The
+hosted redacted history scan passed. Cargo Audit reported zero known
+vulnerabilities and 12 warnings. See the [milestone tracker](../MILESTONES.md#10-security-assurance-and-responsible-disclosure)
+and [dependency triage](security.md#dependency-checks).
+
+Reconcile the exact signed release bundles against their dependency and
+license inventories, and repeat these checks on the final release revision.
 
 To check the notices in a built macOS Vault bundle, run:
 
