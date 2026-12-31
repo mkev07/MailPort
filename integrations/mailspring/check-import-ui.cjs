@@ -10,7 +10,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const root = fs.realpathSync(process.argv[2]);
 const mode = process.argv[3] || 'success';
-assert.ok(['verified', 'connect-sdk', 'connect-unknown', 'success', 'provider-sign-in', 'write-error', 'crash-before', 'crash-after', 'legacy-orphan', 'credential-conflict', 'credential-race'].includes(mode));
+assert.ok(['verified', 'connect-sdk', 'connect-unknown', 'connect-cancelled', 'success', 'provider-sign-in', 'write-error', 'crash-before', 'crash-after', 'legacy-orphan', 'credential-conflict', 'credential-race'].includes(mode));
 const mailspring = createRequire(path.join(root, 'package.json'));
 const { _electron } = mailspring('playwright');
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mailport-ui-test-'));
@@ -353,6 +353,7 @@ async function connectSdkImport(page) {
   const onboardingFile = path.join(root, 'app/internal_packages/onboarding/lib/onboarding-store.ts');
   const sender = path.resolve(__dirname, '../../target/debug/examples/compatibility');
   const uncertain = mode === 'connect-unknown';
+  const cancelled = mode === 'connect-cancelled';
   const accounts = uncertain ? [sample, another] : [oauth, sample];
   if (uncertain) {
     await app.evaluate(async ({ safeStorage }, email) => {
@@ -361,12 +362,13 @@ async function connectSdkImport(page) {
       manager.setRawValue('credentials', (await safeStorage.encryptStringAsync(JSON.stringify(credentials))).toJSON());
     }, another.email);
   }
-  await app.evaluate(({ app: electron }, { sender, accounts, profile }) => {
+  await app.evaluate(({ app: electron }, { sender, accounts, profile, cancelled }) => {
     if (electron.isPackaged || electron.getPath('userData') !== profile) throw new Error('Expected isolated test profile');
     const contents = global.application.windowManager.get('onboarding').browserWindow.webContents;
     const run = process.getBuiltinModule('node:child_process').execFileSync;
     let deliveryTime;
     contents.ipc.handle('mailport-connect-v1', (_event, requestFile) => {
+      if (cancelled) return { cancelled: true };
       const sealed = JSON.parse(run(sender, ['seal-transfer'], {
         input: JSON.stringify({ requestFile, accounts, ids: accounts.map(a => a.id) }), encoding: 'utf8',
       }));
@@ -378,11 +380,18 @@ async function connectSdkImport(page) {
       global.mailPortSdkTestReceipt = receipt;
     });
     contents.ipc.handle('mailport-connect-v1-close', () => {});
-  }, { sender, accounts, profile });
+  }, { sender, accounts, profile, cancelled });
   await page.evaluate(file => window.require(file).default._onMoveToPreviousPage(), onboardingFile);
   await page.getByRole('heading', { name: 'Connect an email account' }).waitFor();
   await page.locator('.mailport-import').waitFor({ state: 'detached' });
   await page.evaluate(file => window.require(file).default.startMailPortConnect(), onboardingFile);
+  if (cancelled) {
+    await page.getByText('Transfer cancelled. No accounts were imported.', { exact: true }).waitFor();
+    assert.equal((config().accounts || []).length, 0);
+    assert.equal(await app.evaluate(() => global.mailPortSdkTestReceipt ?? null), null);
+    console.log('Connect cancellation displayed without saving accounts or sending an import receipt.');
+    return;
+  }
   const receiving = page.getByRole('progressbar', { name: 'Receiving from MailPort' });
   await receiving.waitFor({ timeout: 8000 });
   assert.equal(await receiving.getAttribute('value'), '50');
@@ -428,7 +437,7 @@ async function main() {
 
   const page = await importPage();
   if (mode === 'verified') return verifiedImport(page);
-  if (mode === 'connect-sdk' || mode === 'connect-unknown') return connectSdkImport(page);
+  if (['connect-sdk', 'connect-unknown', 'connect-cancelled'].includes(mode)) return connectSdkImport(page);
   const selected = mode === 'provider-sign-in' ? [oauth, sample] : mode === 'success' ? [sample, another] : [sample];
   await prepare(page, selected);
   const before = fs.readFileSync(configPath, 'utf8');
