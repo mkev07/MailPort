@@ -30,7 +30,8 @@ bash scripts/check-release-artifacts.sh "$evidence_dir/evidence"
 The check records a lockfile-based npm SBOM, Cargo dependency metadata,
 per-target Rust dependency and declared-license inventories, the SDK file list
 and provenance. The Rust inventories cover the locked normal dependency graph
-for Apple Silicon macOS, x64 Windows and x64 Linux. The check compares
+for Apple Silicon macOS, x64 Windows and x64 Linux, excluding host-side
+procedural macros and their build dependencies. The check compares
 two SDK packs from the same checkout, verifies both entry points and
 notices are present, and checks that the package is private.
 

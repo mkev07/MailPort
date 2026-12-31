@@ -10,7 +10,8 @@ mkdir "$output/first" "$output/second"
 npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx > "$output/npm-runtime.cdx.json"
 cargo metadata --locked --format-version 1 > "$output/cargo-metadata.json"
 for target in aarch64-apple-darwin x86_64-pc-windows-msvc x86_64-unknown-linux-gnu; do
-  cargo tree --locked -p mailport --target "$target" --edges normal --prefix none --format '{p} | {l}' |
+  cargo tree --color never --locked -p mailport --target "$target" \
+    --edges normal,no-proc-macro --prefix none --format '{p} | {l}' |
     sed -e 's/ (\*)$//' -e 's/ v\([^ ]*\) ([^)]*) | / v\1 | /' |
     LC_ALL=C sort -u > "$output/cargo-runtime-$target.txt"
 done
