@@ -256,6 +256,12 @@ including the pinned Electron and Chromium notices and the Mantle and
 ReactiveObjC framework licenses. Redistribution review and runtime
 acceptance remain open.
 
+The signed sync engine in this archive has SHA-256
+`84da2e82830bd271455b884fcbdeb5f696d8356aa1fc1dd705c2e76a9029d25f`.
+It contains both x86_64 and arm64 slices. After removing signatures from
+temporary copies, the binary matched the staging input from the upstream
+artifact chain documented above.
+
 | Archive | SHA-256 |
 | --- | --- |
 | `MailPort-Vault-dev-287f929.zip` | `dfcb7fa2a57da9c867e11ae5204ad95c0100242a2035d49e8ad2a1ec7aace8f4` |
