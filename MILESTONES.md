@@ -122,12 +122,17 @@ the compact chooser review, remain open. See the [interaction spec](docs/connect
 - [ ] **04A · Terra · UXSpec · After 03B** — Map first use, locked Vault, no profiles, missing app, manual fallback, declined approval and mixed outcomes. Specify keyboard focus and the return destination. Review the compact authorization window with the owner before changing the visual direction.
 - [ ] **04B · Lead · Link · After 03D** — Implement verified client-first initiation. A launch signal only opens Vault. Use the authenticated channel for sensitive data. Test both launch orders, one active session, expiry, a changed receiver and lock during approval.
 - [ ] **04C · Terra · Client · After 04B + 04A** — Add **Continue with MailPort** to onboarding and Add Account. Use the verified request path on supported builds. Offer install guidance and clearly separate manual options. Cancelling returns to the previous client screen.
+  - The [hosted macOS recovery job](https://github.com/mkev07/MailPort/actions/runs/53028190435/job/164197816053)
+    passed the synthetic client-first cancellation case on `9ee774a`.
+    Mailspring displayed cancellation, saved no accounts and sent no
+    import receipt. This test uses a simulated native bridge.
 - [ ] **04D · Terra · VaultUI · After 04B + 04A** — Build the Vault-owned chooser using existing profiles and passport cards. Show verified identity, count, actual selected accounts, password retention, OAuth exceptions and one approval action. Test none, one, mixed and 100 accounts, long addresses, keyboard and reduced motion.
 - [ ] **04E · Lead · Consent · After 04C + 04D** — Enforce the displayed selection in Rust, revalidate after macOS authentication, and invalidate stale approvals. A missing biometric uses only an approved OS fallback. A changed or locked session requires fresh review.
   - A desktop Rust test now exercises the production approval guard. An
     unchanged selection can proceed. Declining approval, changing a selected
-    credential, or locking and reopening Vault during approval prevents release. Live
-    authentication and changed-peer transport coverage remain open.
+    credential, locking and reopening Vault, or allowing the session to
+    expire during approval prevents release. Live authentication and
+    changed-peer transport coverage remain open.
 - [ ] **04F · Terra · Results · After 04E** — Reconcile ordered per-account results, preserve successes on retry and restore focus. Show **Saved**, **Needs sign-in**, **Failed** or **Status unknown**. Reserve **Connected** for explicit server evidence. Never claim delivery from a save.
   - Verified Connect receipts now retain ordered per-account uncertainty
     alongside confirmed saves and sign-in results. The synthetic Mailspring

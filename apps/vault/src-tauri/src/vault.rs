@@ -1107,6 +1107,22 @@ mod tests {
             locked,
             Err("The vault was locked during this operation. Try again.".into())
         );
+
+        let expired = with_approved_accounts(
+            &state,
+            &ids,
+            || {
+                let mut guard = state.session.lock().unwrap();
+                guard.as_mut().unwrap().touched = Instant::now() - IDLE_LIMIT;
+                Ok(())
+            },
+            no_release,
+        );
+        assert_eq!(
+            expired,
+            Err("Your vault is locked. Unlock it to continue.".into())
+        );
+        assert!(state.session.lock().unwrap().is_none());
     }
 
     #[cfg(target_os = "macos")]
