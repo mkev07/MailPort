@@ -8,7 +8,7 @@ if (process.platform !== 'darwin' || !checkout || !pin?.trim()) {
 }
 const requirement = `identifier "org.mailport.vault" and (${pin})`;
 execFileSync('/usr/bin/clang', [
-  '-Os', '-Wall', '-Werror', '-framework', 'Security', '-framework', 'CoreFoundation',
+  '-Os', '-Wall', '-Werror', '-mmacosx-version-min=13.5', '-framework', 'Security', '-framework', 'CoreFoundation',
   `-DMAILPORT_VAULT_REQUIREMENT=${JSON.stringify(requirement)}`,
   fileURLToPath(new URL('./verify-vault.c', import.meta.url)),
   '-o', join(checkout, 'app', 'mailport-verify-vault'),

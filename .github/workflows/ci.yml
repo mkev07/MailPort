@@ -3,6 +3,56 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  secret-history:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan available Git history for secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            --output "$archive"
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  '"$archive" | sha256sum --check --status
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          if "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --log-opts='--all' . >/dev/null 2>&1; then
+            echo 'Git history secret scan passed.'
+          else
+            echo 'Git history secret scan failed or could not complete; inspect locally with redaction enabled.' >&2
+            exit 1
+          fi
+  release-evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm audit --omit=dev
+      - run: bash scripts/check-release-artifacts.sh "$RUNNER_TEMP/mailport-release-evidence"
+      - name: Audit locked Rust dependencies
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit --file Cargo.lock --json > "$RUNNER_TEMP/mailport-release-evidence/cargo-audit.json"
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: mailport-release-evidence
+          path: |
+            ${{ runner.temp }}/mailport-release-evidence/*.json
+            ${{ runner.temp }}/mailport-release-evidence/*.txt
+          if-no-files-found: error
+          retention-days: 7
   check:
     strategy:
       matrix:
@@ -76,6 +126,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb xauth dbus-x11 libfuse2t64 xdotool
       - run: npm ci
       - run: npm run vault:build -- ${{ matrix.args }}
+      - if: runner.os == 'macOS'
+        run: node scripts/check-vault-notices.mjs 'target/debug/bundle/macos/MailPort Vault.app/Contents/Resources'
       - run: cargo test --locked -p mailport --lib
       - if: runner.os == 'Linux'
         name: Launch Linux preview packages

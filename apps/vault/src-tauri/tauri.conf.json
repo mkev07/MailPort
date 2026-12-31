@@ -50,6 +50,8 @@
       "../../../LICENSE": "licenses/MailPort-MIT.txt",
       "../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
       "../licenses/Allo-OFL.txt": "licenses/Allo-OFL.txt",
+      "../public/fonts/PaperMono-OFL.txt": "licenses/PaperMono-OFL.txt",
+      "../licenses/Hugeicons-MIT.txt": "licenses/Hugeicons-MIT.txt",
       "../licenses/sonner.txt": "licenses/sonner.txt",
       "../licenses/tauri-clipboard-manager-MIT.txt": "licenses/tauri-clipboard-manager-MIT.txt",
       "../licenses/Gravatar-GPL-2.0.txt": "licenses/Gravatar-GPL-2.0.txt",

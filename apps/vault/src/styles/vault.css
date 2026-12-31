@@ -777,6 +777,14 @@ html.has-native-glass .vault-app {
   font-family: var(--vault-mono);
   font-size: 0.625rem;
 }
+.account-passport-identity small {
+  color: var(--vault-muted);
+  font-size: 0.6875rem;
+}
+.account-passports:focus {
+  outline: 2px solid var(--vault-focus);
+  outline-offset: 3px;
+}
 .account-passport-check {
   display: grid;
   grid-column: 2;
@@ -1062,9 +1070,31 @@ html.has-native-glass .vault-app {
   align-items: center;
   gap: 8px;
 }
-.direct-status-heading[data-status="complete"] svg {
+.transfer-success-icon {
   flex: none;
   color: var(--vault-check-fill);
+}
+.direct-transfer-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+}
+.direct-transfer-progress progress {
+  appearance: none;
+  flex: 1;
+  min-inline-size: 0;
+  block-size: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.direct-transfer-progress progress::-webkit-progress-bar {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.direct-transfer-progress progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--vault-check-fill);
 }
 .export-sidebar[data-direct-transfer] .transfer-content p {
   line-height: 1.5;
@@ -1358,11 +1388,51 @@ html.has-native-glass .vault-app {
 .unlock-field:focus-within > label {
   color: var(--vault-text);
 }
-.unlock-form input[type="password"] {
+.unlock-input {
+  position: relative;
+}
+.unlock-form .unlock-input > input {
+  inline-size: 100%;
   block-size: 46px;
-  padding-inline: 14px;
+  padding-inline: 14px 48px;
   border-radius: 10px;
   background: #ffffff0b;
+}
+.unlock-form .unlock-input[data-touch-id] > input {
+  padding-inline-end: 91px;
+}
+.unlock-input-actions {
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-end: 6px;
+  display: flex;
+  align-items: center;
+}
+.vault-app .unlock-input-actions > button {
+  display: grid;
+  place-items: center;
+  inline-size: 38px;
+  block-size: 34px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--vault-text);
+}
+.vault-app .unlock-input-actions > button:enabled:hover {
+  background: #88888824;
+  color: var(--vault-text);
+}
+.vault-app .unlock-input[data-touch-id] .unlock-input-actions > button:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.vault-app .unlock-input-actions > .unlock-touch-id {
+  border-inline-start: 1px solid var(--vault-border);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
 .passphrase-fields {
   display: grid;
@@ -1683,9 +1753,18 @@ fieldset {
   --action-pair-width: calc(100% - 42px);
 }
 @media (hover: hover) {
-  .vault-app .export-footer button.export-action:hover:not(:disabled) {
-    --vault-control-tint: var(--vault-button-export-hover-color, var(--vault-button-export-color));
-    --vault-control-tint-strength: var(--vault-button-export-hover-strength, var(--vault-button-export-strength));
+  .vault-app .export-footer button:is(.export-action, .direct-send-action):hover:not(:disabled) {
+    --vault-control-tint: var(--vault-button-export-hover-color, var(--vault-button-export-color, var(--vault-check-fill)));
+    --vault-control-tint-strength: var(--vault-button-export-hover-strength, var(--vault-button-export-strength, 100));
+  }
+  .vault-app .export-footer button.direct-send-action:hover:not(:disabled) {
+    --vault-control-mix: calc(var(--vault-control-tint-strength) * 1%);
+    color: contrast-color(color-mix(in srgb,
+      var(--vault-control-tint) var(--vault-control-mix), var(--vault-panel)));
+  }
+  .vault-app .export-footer button.direct-send-action:hover:not(:disabled, [data-native-glass]) {
+    background-color: color-mix(in srgb,
+      var(--vault-control-tint) var(--vault-control-mix), var(--vault-panel));
   }
 }
 
@@ -2012,6 +2091,25 @@ fieldset {
   width: min(calc(100% - 32px), var(--detail-content-width));
   margin: 0 auto;
 }
+.vault-app .editor-actions > .editor-more-fields {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  margin-inline-end: auto;
+  padding: 4px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vault-muted);
+  font-size: 0.75rem;
+}
+.editor-more-fields:hover:enabled {
+  color: var(--vault-text);
+}
+.editor-more-fields > svg {
+  flex: none;
+}
 .editor-outside-backdrop {
   position: fixed;
   inset: 0;
@@ -2077,6 +2175,21 @@ body:has(> .editor-outside-backdrop)
 .detail-section :is(p, dd) {
   color: var(--vault-muted);
   margin-block: 6px 12px;
+}
+.security-center > .detail-section:last-child {
+  border-bottom: 0;
+  padding-block-end: 0;
+}
+.security-center h4 {
+  font-weight: 600;
+}
+.security-center .direct-outcomes {
+  margin-block-end: 12px;
+}
+.security-center-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 select {
   appearance: none;
@@ -2673,11 +2786,11 @@ html.theme-light.has-native-glass .vault-app:has(.welcome) {
   height: 100%;
   object-fit: cover;
 }
-.account-list li:hover .account-select-avatar .account-list-avatar,
+.account-list:has(> li:hover) .account-select-avatar:enabled .account-list-avatar,
 .account-select-avatar:focus-visible .account-list-avatar {
   display: none;
 }
-.account-list li:hover .account-select-avatar .account-select-ring,
+.account-list:has(> li:hover) .account-select-avatar:enabled .account-select-ring,
 .account-select-avatar:focus-visible .account-select-ring {
   display: inline-grid;
 }
@@ -2698,7 +2811,6 @@ html.has-native-glass.has-vault-control-glass
 html.has-native-glass.has-vault-control-glass .account-feed .account-card {
   background: transparent;
 }
-
 .account-profile-options {
   --glass-surface-fill: var(--picker-surface);
   --glass-surface-image: initial;

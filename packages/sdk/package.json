@@ -20,14 +20,16 @@
   },
   "files": [
     "dist",
+    "examples/connect-receiver.mjs",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && node build-browser.mjs",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit -p tsconfig.check.json",
-    "test": "tsx --test test/import.test.ts test/vault.test.ts test/transfer.test.ts",
+    "test": "tsx --test test/import.test.ts test/vault.test.ts test/transfer.test.ts test/connect.test.ts",
     "demo": "tsx examples/roundtrip.ts",
     "demo:transfer": "tsx examples/receive-transfer.ts",
     "check": "npm run typecheck && npm test && npm run build && npm run demo"

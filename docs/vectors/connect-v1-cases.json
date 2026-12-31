@@ -1,0 +1,429 @@
+{
+  "format": "mailport-connect-v1-acceptance-scenarios",
+  "version": 1,
+  "status": "synthetic specification coverage; not runtime test results",
+  "conventions": {
+    "events": "Ordered conceptual events, not a wire schema. A, B and C are abstract synthetic account labels.",
+    "package_release_count": "Count of package releases initiated, including delivery that may have started; across all attempts in a scenario.",
+    "expected_recorded_writes": "Known durable recipient record effects; null means not determinable from the scenario.",
+    "expected_state": "Contract lifecycle terminal or checkpoint state; Rejected denotes rejection before Requested.",
+    "expected_uncertainty": "Describes uncertainty remaining at the checkpoint or relevant prior ambiguity."
+  },
+  "cases": [
+    {
+      "name": "unsupported_invitation_version",
+      "events": [
+        "receive invitation with unsupported version"
+      ],
+      "expected_state": "Rejected",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "unsupported_first_message_version",
+      "events": [
+        "verify peer",
+        "receive invitation for v1",
+        "receive first channel message with unsupported version"
+      ],
+      "expected_state": "Rejected",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "missing_peer_identity",
+      "events": [
+        "receive v1 request without verifiable operating-system peer identity"
+      ],
+      "expected_state": "Rejected",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "untrusted_peer_identity",
+      "events": [
+        "receive v1 request from peer outside installed identity policy"
+      ],
+      "expected_state": "Rejected",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "peer_changes_during_authentication",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "begin native authentication",
+        "peer identity changes"
+      ],
+      "expected_state": "Closed",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "peer_changes_before_release",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "native authentication succeeds",
+        "live peer recheck detects changed identity"
+      ],
+      "expected_state": "Closed",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "selection_changes_during_authentication",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "begin native authentication",
+        "change selection to B",
+        "native authentication succeeds"
+      ],
+      "expected_state": "Reviewing",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "account_revision_changes_during_authentication",
+      "events": [
+        "accept verified request",
+        "review selection A at revision 1",
+        "begin native authentication",
+        "change A to revision 2",
+        "native authentication succeeds"
+      ],
+      "expected_state": "Reviewing",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "changed_selection_requires_fresh_approval",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "begin native authentication",
+        "change selection to B",
+        "native authentication succeeds",
+        "review selection B",
+        "native authentication succeeds",
+        "recheck bindings",
+        "release package for B",
+        "receive valid receipt for B"
+      ],
+      "expected_state": "Reported",
+      "package_release_count": 1,
+      "expected_recorded_writes": [
+        "B: saved"
+      ],
+      "expected_uncertainty": "none",
+      "outcomes": [
+        "B: Saved"
+      ]
+    },
+    {
+      "name": "duplicate_concurrent_approval",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "start two concurrent approval attempts",
+        "one authentication succeeds and consumes approval",
+        "other attempt tries to consume same approval",
+        "release one package",
+        "receive valid receipt"
+      ],
+      "expected_state": "Reported",
+      "package_release_count": 1,
+      "expected_recorded_writes": [
+        "A: saved"
+      ],
+      "expected_uncertainty": "none",
+      "outcomes": [
+        "A: Saved"
+      ]
+    },
+    {
+      "name": "replay_approval_after_release",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "authenticate and release package",
+        "replay consumed approval",
+        "receive valid receipt"
+      ],
+      "expected_state": "Reported",
+      "package_release_count": 1,
+      "expected_recorded_writes": [
+        "A: saved"
+      ],
+      "expected_uncertainty": "none",
+      "outcomes": [
+        "A: Saved"
+      ]
+    },
+    {
+      "name": "duplicate_receipt",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "authenticate and release package",
+        "receive valid receipt",
+        "receive same receipt again"
+      ],
+      "expected_state": "Reported",
+      "package_release_count": 1,
+      "expected_recorded_writes": [
+        "A: saved"
+      ],
+      "expected_uncertainty": "none",
+      "outcomes": [
+        "A: Saved"
+      ],
+      "rejected": "duplicate receipt"
+    },
+    {
+      "name": "expiry_before_release",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "request reaches applicable expiry before release",
+        "attempt approval"
+      ],
+      "expected_state": "Closed",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "declared_expiry_precedes_local_limit",
+      "events": [
+        "accept verified request with declared expiry earlier than 15 minutes",
+        "reach declared expiry before approval"
+      ],
+      "expected_state": "Closed",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "cancel_during_review",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "cancel request"
+      ],
+      "expected_state": "Closed",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "lock_during_authentication",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "begin native authentication",
+        "lock Vault",
+        "authentication returns success"
+      ],
+      "expected_state": "Closed",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none"
+    },
+    {
+      "name": "cancel_after_release_begins",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "authenticate and begin package release",
+        "cancel while delivery may have started"
+      ],
+      "expected_state": "Unknown",
+      "package_release_count": 1,
+      "expected_recorded_writes": null,
+      "expected_uncertainty": "A may or may not have been written; release cannot be recalled"
+    },
+    {
+      "name": "lock_while_waiting_for_receipt",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "authenticate and release package",
+        "lock Vault before receipt",
+        "receipt is lost"
+      ],
+      "expected_state": "Unknown",
+      "package_release_count": 1,
+      "expected_recorded_writes": null,
+      "expected_uncertainty": "A may or may not have been written; result is hidden until unlock"
+    },
+    {
+      "name": "lost_receipt",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "authenticate and release package",
+        "receipt is lost or channel disconnects"
+      ],
+      "expected_state": "Unknown",
+      "package_release_count": 1,
+      "expected_recorded_writes": null,
+      "expected_uncertainty": "A may or may not have been written"
+    },
+    {
+      "name": "late_receipt",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "authenticate and release package",
+        "receipt deadline passes",
+        "receive otherwise valid receipt after deadline"
+      ],
+      "expected_state": "Unknown",
+      "package_release_count": 1,
+      "expected_recorded_writes": null,
+      "expected_uncertainty": "A may or may not have been written",
+      "rejected": "late receipt"
+    },
+    {
+      "name": "invalid_receipt_wrong_attempt",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "authenticate and release package",
+        "receive receipt bound to a different attempt"
+      ],
+      "expected_state": "Unknown",
+      "package_release_count": 1,
+      "expected_recorded_writes": null,
+      "expected_uncertainty": "A may or may not have been written",
+      "rejected": "receipt for another attempt"
+    },
+    {
+      "name": "invalid_receipt_outcome_mismatch",
+      "events": [
+        "accept verified request",
+        "review ordered selection A then B",
+        "authenticate and release package",
+        "receive receipt missing an outcome for B"
+      ],
+      "expected_state": "Unknown",
+      "package_release_count": 1,
+      "expected_recorded_writes": null,
+      "expected_uncertainty": "A and B may or may not have been written",
+      "rejected": "receipt does not cover approved selection"
+    },
+    {
+      "name": "mixed_outcomes",
+      "events": [
+        "accept verified request",
+        "review ordered selection A password, B oauth, C password",
+        "authenticate and release package",
+        "recipient durably saves A",
+        "recipient requires sign-in for B",
+        "recipient knows C was not saved",
+        "receive valid ordered receipt"
+      ],
+      "expected_state": "Reported",
+      "package_release_count": 1,
+      "expected_recorded_writes": [
+        "A: saved"
+      ],
+      "expected_uncertainty": "none",
+      "outcomes": [
+        "A: Saved",
+        "B: Needs sign-in",
+        "C: Failed"
+      ]
+    },
+    {
+      "name": "reported_per_account_unknown",
+      "events": [
+        "accept verified request",
+        "review ordered selection A then B",
+        "authenticate and release package",
+        "recipient durably saves A",
+        "recipient cannot determine whether B was written",
+        "receive valid ordered receipt"
+      ],
+      "expected_state": "Reported",
+      "package_release_count": 1,
+      "expected_recorded_writes": [
+        "A: saved"
+      ],
+      "expected_uncertainty": "B may or may not have been written",
+      "outcomes": [
+        "A: Saved",
+        "B: Status unknown"
+      ]
+    },
+    {
+      "name": "retry_after_ambiguous_delivery_identical_record",
+      "events": [
+        "accept verified request attempt 1",
+        "review selection A",
+        "authenticate and release package",
+        "lose receipt",
+        "reconnect with fresh request and receiver session material",
+        "reconcile recipient durable records and find identical A",
+        "review selection A again",
+        "obtain fresh authentication and release package",
+        "recognize identical A without duplicate write",
+        "receive valid receipt for attempt 2"
+      ],
+      "expected_state": "Reported",
+      "package_release_count": 2,
+      "expected_recorded_writes": [
+        "A: one existing durable record, no duplicate write on retry"
+      ],
+      "expected_uncertainty": "attempt 1 delivery was ambiguous until reconciliation",
+      "outcomes": [
+        "A: Saved"
+      ]
+    },
+    {
+      "name": "retry_after_ambiguous_delivery_conflicting_record",
+      "events": [
+        "accept verified request attempt 1",
+        "review selection A",
+        "authenticate and release package",
+        "lose receipt",
+        "reconnect with fresh request and receiver session material",
+        "reconcile recipient durable records and find conflicting A",
+        "report conflict for user review"
+      ],
+      "expected_state": "Requested",
+      "package_release_count": 1,
+      "expected_recorded_writes": [
+        "A: conflicting existing record retained"
+      ],
+      "expected_uncertainty": "attempt 1 write provenance remains unknown",
+      "note": "The conflict requires user review; no automatic overwrite or second package is assumed."
+    },
+    {
+      "name": "restart_invalidates_old_approval",
+      "events": [
+        "accept verified request",
+        "review selection A",
+        "authenticate",
+        "restart before release",
+        "reconnect and attempt to reuse old approval"
+      ],
+      "expected_state": "Closed",
+      "package_release_count": 0,
+      "expected_recorded_writes": [],
+      "expected_uncertainty": "none",
+      "note": "A new request and fresh approval are required."
+    }
+  ]
+}

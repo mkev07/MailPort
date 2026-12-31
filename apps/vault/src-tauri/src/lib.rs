@@ -188,6 +188,8 @@ pub fn run() {
             window::set_vault_control_glass,
             window::system_accent_color,
             vault::vault_status,
+            vault::vault_transfer_history,
+            vault::vault_clear_transfer_history,
             vault::vault_session_active,
             vault::vault_auto_lock_state,
             vault::vault_set_auto_lock_paused,

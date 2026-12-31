@@ -34,11 +34,13 @@ platforms and languages implement the same import flow.
 <img src="apps/vault/public/mailport-document.png" width="96" height="96" align="right" alt="MailPort export document icon">
 
 On macOS, the [Mailspring preview](integrations/mailspring/README.md#direct-import-on-mac)
-can import selected accounts directly. In the paired Mac builds, select your
-accounts in Vault, choose **Send to Mailspring**, review the selection and
-approve with Touch ID or your Mac password. MailPort reports each save and
-flags accounts that need provider sign-in. The regular development checkout
-still requires the request and transfer codes.
+can import selected accounts directly. In the paired Mac builds, open
+Mailspring's **Add Account** and choose **Continue with MailPort**. Select
+accounts in Vault and approve with Touch ID or your Mac password. You can
+also select accounts in Vault and choose **Send to Mailspring**. MailPort
+reports each save and flags accounts that need provider sign-in. The regular
+development checkout uses request and transfer codes. See the
+[Mac preview walkthrough](docs/mac-preview-walkthrough.md) for setup and testing.
 
 The encrypted file flow also works with compatible receivers:
 
@@ -86,9 +88,10 @@ approval. The paired builds check both running apps against signing requirements
 before using the code-free route. The default development checkout uses
 manual comparison. See the [Mailspring guide](integrations/mailspring/README.md#direct-import-on-mac).
 
-For account avatars, the vault may request an image from Gravatar using a hash
-of the email address. Gravatar receives that hash and the network request;
-email hashes can be matched against known addresses.
+Automatic Gravatar lookups are off by default. If you enable them, Vault
+requests uncached photos using a hash of the email address. Gravatar receives
+that hash and the network request. Email hashes can be matched against known
+addresses.
 
 An approved client can keep credentials it imports. To revoke a saved
 password or app password, change or revoke it with the email provider. See the

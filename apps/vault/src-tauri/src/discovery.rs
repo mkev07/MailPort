@@ -4,7 +4,79 @@ use hickory_resolver::{
     TokioResolver,
 };
 use serde::Serialize;
-use std::time::Duration;
+use std::{
+    net::{IpAddr, SocketAddr, ToSocketAddrs},
+    time::Duration,
+};
+
+fn public_destination(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !(a == 0
+                || a == 10
+                || a == 127
+                || (a == 100 && (64..=127).contains(&b))
+                || (a == 169 && b == 254)
+                || (a == 172 && (16..=31).contains(&b))
+                || (a == 192 && b == 168)
+                || (a == 192 && b == 0 && c <= 2)
+                || (a == 198 && (b == 18 || b == 19 || b == 51))
+                || (a == 203 && b == 0 && c == 113)
+                || a >= 224)
+        }
+        IpAddr::V6(ip) => {
+            if let Some(ipv4) = ip.to_ipv4_mapped() {
+                return public_destination(IpAddr::V4(ipv4));
+            }
+            let segments = ip.segments();
+            !(ip.is_unspecified()
+                || ip.is_loopback()
+                || (segments[0] & 0xfe00) == 0xfc00
+                || (segments[0] & 0xffc0) == 0xfe80
+                || (segments[0] & 0xff00) == 0xff00
+                || (segments[0] == 0x2001 && segments[1] == 0x0db8)
+                || (segments[0] == 0x2001 && segments[1] == 0x0002))
+        }
+    }
+}
+
+fn public_domain(value: &str) -> bool {
+    valid_domain(value)
+        && !value.eq_ignore_ascii_case("localhost")
+        && !value.to_ascii_lowercase().ends_with(".localhost")
+        && !value.to_ascii_lowercase().ends_with(".local")
+}
+
+#[derive(Clone)]
+struct PublicResolver;
+
+impl reqwest::dns::Resolve for PublicResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            if !public_domain(&host) {
+                return Err("non-public discovery destination".into());
+            }
+            let addresses: Vec<SocketAddr> = tokio::task::spawn_blocking(move || {
+                (host.as_str(), 443)
+                    .to_socket_addrs()
+                    .map(|iter| iter.collect())
+            })
+            .await
+            .map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { Box::new(error) })?
+            .map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { Box::new(error) })?;
+            if addresses.is_empty()
+                || addresses
+                    .iter()
+                    .any(|address| !public_destination(address.ip()))
+            {
+                return Err("non-public discovery destination".into());
+            }
+            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,7 +188,7 @@ async fn lookup(
             };
             let target = record.target.to_ascii();
             let host = target.trim_end_matches('.');
-            (record.port > 0 && valid_domain(host)).then(|| {
+            (record.port > 0 && public_domain(host)).then(|| {
                 (
                     record.priority,
                     record.weight,
@@ -334,7 +406,7 @@ fn parse_autoconfig(xml: &str, domain: &str, require_domain: bool) -> Option<Dis
                     "STARTTLS" => "starttls",
                     _ => return None,
                 };
-                (valid_domain(&host) && port > 0).then_some(Endpoint {
+                (public_domain(&host) && port > 0).then_some(Endpoint {
                     host,
                     port,
                     security,
@@ -372,6 +444,8 @@ async fn fetch_autoconfig(
 async fn autoconfig(domain: &str, include_directory: bool) -> Discovery {
     let Ok(client) = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .dns_resolver(std::sync::Arc::new(PublicResolver))
         .timeout(Duration::from_secs(3))
         .build()
     else {
@@ -488,6 +562,205 @@ pub async fn discover_mail_servers(domain: String) -> Result<Discovery, String> 
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn autoconfig_requires_a_trusted_certificate() {
+        use std::{path::Path, process::Command};
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio_native_tls::native_tls::{Identity, TlsAcceptor};
+
+        fn openssl(directory: &Path, args: &[&str]) {
+            let output = Command::new("/usr/bin/openssl")
+                .current_dir(directory)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        let fixture = tempfile::tempdir().unwrap();
+        let path = fixture.path();
+        std::fs::write(
+            path.join("extensions.cnf"),
+            "subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n",
+        )
+        .unwrap();
+        openssl(
+            path,
+            &[
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=MailPort discovery fixture CA",
+                "-keyout",
+                "ca.key",
+                "-out",
+                "ca.pem",
+            ],
+        );
+        openssl(
+            path,
+            &[
+                "req",
+                "-new",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-subj",
+                "/CN=localhost",
+                "-keyout",
+                "server.key",
+                "-out",
+                "server.csr",
+            ],
+        );
+        openssl(
+            path,
+            &[
+                "x509",
+                "-req",
+                "-in",
+                "server.csr",
+                "-CA",
+                "ca.pem",
+                "-CAkey",
+                "ca.key",
+                "-CAcreateserial",
+                "-days",
+                "1",
+                "-extfile",
+                "extensions.cnf",
+                "-out",
+                "server.pem",
+            ],
+        );
+        openssl(
+            path,
+            &[
+                "pkcs12",
+                "-export",
+                "-in",
+                "server.pem",
+                "-inkey",
+                "server.key",
+                "-out",
+                "server.p12",
+                "-passout",
+                "pass:fixture",
+            ],
+        );
+        let identity =
+            Identity::from_pkcs12(&std::fs::read(path.join("server.p12")).unwrap(), "fixture")
+                .unwrap();
+        let acceptor = tokio_native_tls::TlsAcceptor::from(TlsAcceptor::new(identity).unwrap());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let url = format!("https://localhost:{}/config.xml", address.port());
+        let builder = || {
+            reqwest::Client::builder()
+                .no_proxy()
+                .resolve("localhost", address)
+                .timeout(Duration::from_secs(3))
+        };
+        let trusted = builder()
+            .add_root_certificate(
+                reqwest::Certificate::from_pem(&std::fs::read(path.join("ca.pem")).unwrap())
+                    .unwrap(),
+            )
+            .build()
+            .unwrap();
+        let untrusted = builder().build().unwrap();
+        let server = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            assert!(acceptor.accept(socket).await.is_err());
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = acceptor.accept(socket).await.unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let body = r#"<clientConfig version="1.1"><emailProvider id="example.net"><incomingServer type="imap"><hostname>imap.example.net</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer></emailProvider></clientConfig>"#;
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.shutdown().await.unwrap();
+        };
+        let requests = async {
+            assert!(
+                fetch_autoconfig(&untrusted, url.clone(), "example.net", false)
+                    .await
+                    .is_none()
+            );
+            let settings = fetch_autoconfig(&trusted, url, "example.net", false)
+                .await
+                .unwrap();
+            assert_eq!(settings.incoming.unwrap().host, "imap.example.net");
+        };
+        tokio::time::timeout(Duration::from_secs(8), async {
+            tokio::join!(server, requests);
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn autoconfig_rejects_a_plaintext_response_to_an_https_request() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut first_byte = [0];
+            socket.read_exact(&mut first_byte).await.unwrap();
+            assert_eq!(first_byte, [22], "client must start with a TLS handshake");
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .unwrap();
+        };
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(3))
+            .build()
+            .unwrap();
+        let (settings, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                fetch_autoconfig(
+                    &client,
+                    format!("https://{address}/config.xml"),
+                    "example.com",
+                    false
+                ),
+                server,
+            )
+        })
+        .await
+        .unwrap();
+        assert!(settings.is_none());
+    }
+
     use super::*;
 
     #[tokio::test]
@@ -656,5 +929,45 @@ mod tests {
         assert_eq!(google.provider, Some("google"));
         assert_eq!(google.incoming.unwrap().port, 993);
         assert!(preset("customer.example.com").is_none());
+    }
+
+    #[test]
+    fn automatic_discovery_rejects_non_public_destinations() {
+        for address in [
+            "0.0.0.0",
+            "10.1.2.3",
+            "100.64.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "198.18.0.1",
+            "224.0.0.1",
+            "::",
+            "::1",
+            "fc00::1",
+            "fe80::1",
+            "ff02::1",
+            "::ffff:127.0.0.1",
+        ] {
+            assert!(!public_destination(address.parse().unwrap()), "{address}");
+        }
+        for address in ["1.1.1.1", "2606:4700:4700::1111"] {
+            assert!(public_destination(address.parse().unwrap()), "{address}");
+        }
+        assert!(!public_domain("localhost"));
+        assert!(!public_domain("printer.local"));
+        assert!(public_domain("imap.example.com"));
+    }
+
+    #[test]
+    fn autoconfig_drops_private_server_names_but_keeps_public_siblings() {
+        let xml = r#"<clientConfig version="1.1"><emailProvider id="example.net">
+          <incomingServer type="imap"><hostname>127.0.0.1</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer>
+          <outgoingServer type="smtp"><hostname>smtp.example.net</hostname><port>587</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></outgoingServer>
+        </emailProvider></clientConfig>"#;
+        let settings = parse_autoconfig(xml, "example.net", false).unwrap();
+        assert!(settings.incoming.is_none());
+        assert_eq!(settings.outgoing.unwrap().host, "smtp.example.net");
     }
 }

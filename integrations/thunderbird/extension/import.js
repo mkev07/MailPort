@@ -4,6 +4,7 @@ const byId = id => document.getElementById(id);
 const create = byId("create-request");
 const details = byId("request-details");
 const save = byId("save-request");
+const cancel = byId("cancel-request");
 const fields = byId("transfer-controls");
 const fileInput = byId("transfer-file");
 const approval = byId("approval");
@@ -24,6 +25,7 @@ function setBusy(value) {
   busy = value;
   create.disabled = value || !enabled;
   fields.disabled = value || !session;
+  cancel.disabled = value || !session;
 }
 
 function clearTransfer() {
@@ -38,10 +40,19 @@ function clearRequest() {
   if (requestUrl) URL.revokeObjectURL(requestUrl);
   requestUrl = undefined;
   save.removeAttribute("href");
+  byId("request-code").textContent = "";
   details.hidden = true;
   fileInput.value = "";
   clearTransfer();
 }
+
+cancel.addEventListener("click", () => {
+  if (busy || !session) return;
+  clearRequest();
+  setBusy(false);
+  status.textContent = "Request cancelled. No accounts were imported.";
+  create.focus();
+});
 
 create.addEventListener("click", async () => {
   if (busy || !enabled) return;

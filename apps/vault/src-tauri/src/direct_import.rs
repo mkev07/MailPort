@@ -21,6 +21,8 @@ use crate::{receiver_identity::PeerToken, vault};
 const READ_LIMIT: u32 = 4096;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const ENDPOINT: &str = "direct-import.sock";
+const CLIENT_ENDPOINT: &str = "connect-v1.sock";
+const CLIENT_REQUEST: &[u8] = b"mailport-connect-v1\n";
 const LINK_ENDPOINT: &str = "mailspring-link.sock";
 const LINK_REQUEST: &[u8] = b"mailport-link-v1\n";
 const LINK_REPLY: &[u8] = b"ready\n";
@@ -63,6 +65,7 @@ enum Outcome {
     Saved,
     NeedsSignIn,
     Failed,
+    Unknown,
 }
 
 #[derive(Clone, Serialize)]
@@ -72,6 +75,7 @@ pub struct ImportStatus {
     saved: usize,
     needs_sign_in: usize,
     failed: usize,
+    unknown: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     outcomes: Option<Vec<Outcome>>,
 }
@@ -85,12 +89,35 @@ struct ReceiverResult {
     outcomes: Option<Vec<Outcome>>,
 }
 
+impl ImportStatus {
+    fn apply_receipt(&mut self, next: Self) -> io::Result<()> {
+        if let (Some(previous), Some(incoming)) = (&self.outcomes, &next.outcomes) {
+            if previous.iter().zip(incoming).any(|(before, after)| {
+                matches!(before, Outcome::Saved | Outcome::NeedsSignIn) && before != after
+            }) {
+                return Err(io::Error::other(
+                    "Previously confirmed import result changed",
+                ));
+            }
+        }
+        *self = next;
+        Ok(())
+    }
+}
+
 impl ReceiverResult {
     fn status(self, total: usize) -> io::Result<ImportStatus> {
+        let unknown = self.outcomes.as_ref().map_or(0, |items| {
+            items
+                .iter()
+                .filter(|&&item| item == Outcome::Unknown)
+                .count()
+        });
         if self
             .saved
             .checked_add(self.needs_sign_in)
             .and_then(|n| n.checked_add(self.failed))
+            .and_then(|n| n.checked_add(unknown))
             != Some(total)
         {
             return Err(io::Error::other("Invalid result count"));
@@ -109,7 +136,7 @@ impl ReceiverResult {
         }
         Ok(ImportStatus {
             outcomes: self.outcomes,
-            state: if self.failed > 0 || self.needs_sign_in > 0 {
+            state: if self.failed > 0 || self.needs_sign_in > 0 || unknown > 0 {
                 "attention"
             } else {
                 "complete"
@@ -117,6 +144,7 @@ impl ReceiverResult {
             saved: self.saved,
             needs_sign_in: self.needs_sign_in,
             failed: self.failed,
+            unknown,
         })
     }
 }
@@ -126,7 +154,8 @@ struct Pending {
     request: Option<ImportRequest>,
     receiver_verified: bool,
     automatic: bool,
-    reply: oneshot::Sender<Delivery>,
+    client_first: bool,
+    reply: oneshot::Sender<TransferReply>,
 }
 
 impl Pending {
@@ -151,6 +180,11 @@ impl Pending {
     }
 }
 
+enum TransferReply {
+    Package(Delivery),
+    Cancelled,
+}
+
 struct Delivery {
     package: String,
     total: usize,
@@ -164,12 +198,21 @@ pub struct DirectRequest {
     accounts: Vec<(String, String)>,
     receiver_verified: bool,
     automatic: bool,
+    client_first: bool,
 }
 
 pub fn start(app: &AppHandle) -> io::Result<()> {
+    start_listener(app, ENDPOINT, false)?;
+    if automatic_requirement().is_some() {
+        start_listener(app, CLIENT_ENDPOINT, true)?;
+    }
+    Ok(())
+}
+
+fn start_listener(app: &AppHandle, endpoint: &str, client_first: bool) -> io::Result<()> {
     let dir = app.path().app_data_dir().map_err(io::Error::other)?;
     let uid = fs::metadata(&dir)?.uid();
-    let path = dir.join(ENDPOINT);
+    let path = dir.join(endpoint);
     if let Ok(existing) = fs::symlink_metadata(&path) {
         if !existing.file_type().is_socket() || existing.uid() != uid {
             return Err(io::Error::other("Unexpected direct import socket path"));
@@ -187,12 +230,25 @@ pub fn start(app: &AppHandle) -> io::Result<()> {
         let Ok(listener) = UnixListener::from_std(listener) else {
             return;
         };
+        let slot = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
         while let Ok((stream, _)) = listener.accept().await {
-            // Only one handoff can be active. Bound the listen backlog and avoid
-            // creating unbounded readers for competing connections.
-            if stream.peer_cred().is_ok_and(|peer| peer.uid() == uid) {
-                let _ = handle(&app, stream, false, None).await;
+            if !stream.peer_cred().is_ok_and(|peer| peer.uid() == uid) {
+                continue;
             }
+            if !client_first {
+                let _ = handle(&app, stream, false, false, None).await;
+                continue;
+            }
+            // Refuse competing requests immediately instead of queuing one
+            // that could unexpectedly open a second review later.
+            let Ok(permit) = slot.clone().try_acquire_owned() else {
+                continue;
+            };
+            let app = app.clone();
+            tokio::spawn(async move {
+                let _permit = permit;
+                let _ = handle(&app, stream, true, true, None).await;
+            });
         }
     });
     Ok(())
@@ -210,10 +266,32 @@ async fn read_request(stream: &mut UnixStream) -> io::Result<ImportRequest> {
         .and_then(|text| ImportRequest::parse(text).map_err(io::Error::other))
 }
 
+async fn read_client_request(stream: &mut UnixStream) -> io::Result<ImportRequest> {
+    let mut command = [0; CLIENT_REQUEST.len()];
+    stream.read_exact(&mut command).await?;
+    if command != CLIENT_REQUEST {
+        return Err(io::Error::other("Unsupported Connect version"));
+    }
+    read_request(stream).await
+}
+
+fn transfer_deadline(
+    expires_at: u64,
+    now: std::time::SystemTime,
+) -> io::Result<tokio::time::Instant> {
+    let remaining = std::time::UNIX_EPOCH
+        .checked_add(Duration::from_secs(expires_at))
+        .and_then(|expiry| expiry.duration_since(now).ok())
+        .filter(|duration| !duration.is_zero())
+        .ok_or_else(|| io::Error::other("The import request expired"))?;
+    Ok(tokio::time::Instant::now() + remaining.min(REQUEST_TIMEOUT))
+}
+
 async fn handle(
     app: &AppHandle,
     mut stream: UnixStream,
     automatic: bool,
+    client_first: bool,
     ready: Option<oneshot::Sender<()>>,
 ) -> io::Result<()> {
     let auto_pin = automatic_requirement();
@@ -226,15 +304,6 @@ async fn handle(
     } else {
         RECEIVER_REQUIREMENT
     };
-    let request = tokio::time::timeout(
-        Duration::from_secs(if automatic { 12 } else { 3 }),
-        read_request(&mut stream),
-    )
-    .await??;
-    if request.client_name != "Mailspring" {
-        return Err(io::Error::other("Unsupported import client"));
-    }
-
     let peer = PeerToken::read(&stream);
     let receiver_verified = match (peer.as_ref(), requirement) {
         (Some(peer), Some(requirement)) => peer.satisfies(requirement),
@@ -244,6 +313,22 @@ async fn handle(
         return Err(io::Error::other("Untrusted direct import receiver"));
     }
 
+    let request =
+        tokio::time::timeout(Duration::from_secs(if automatic { 12 } else { 3 }), async {
+            if client_first {
+                read_client_request(&mut stream).await
+            } else {
+                read_request(&mut stream).await
+            }
+        })
+        .await??;
+    if request.client_name != "Mailspring" {
+        return Err(io::Error::other("Unsupported import client"));
+    }
+
+    let (generation, mut seen_unlocked) =
+        vault::direct_session_state(app.state()).map_err(io::Error::other)?;
+    let deadline = transfer_deadline(request.expires_at, std::time::SystemTime::now())?;
     let state = app.state::<DirectImport>();
     let id = uuid::Uuid::new_v4().to_string();
     let (reply, response) = oneshot::channel();
@@ -260,6 +345,7 @@ async fn handle(
             request: Some(request),
             receiver_verified,
             automatic,
+            client_first,
             reply,
         });
     }
@@ -271,7 +357,19 @@ async fn handle(
         let _ = ready.send(());
     }
     let result = tokio::select! {
-        result = tokio::time::timeout(REQUEST_TIMEOUT, response) => result.ok().and_then(|reply| reply.ok()),
+        result = tokio::time::timeout_at(deadline, response) => result.ok().and_then(|reply| reply.ok()),
+        _ = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                let Ok((current, unlocked)) = vault::direct_session_state(app.state()) else {
+                    break;
+                };
+                if generation != current || (seen_unlocked && !unlocked) {
+                    break;
+                }
+                seen_unlocked |= unlocked;
+            }
+        }, if automatic => None,
         _ = stream.read_u8() => None,
     };
     if let Ok(mut pending) = state.0.lock() {
@@ -279,11 +377,23 @@ async fn handle(
             *pending = None;
         }
     }
-    if let Some(Delivery {
+    if let Some(TransferReply::Cancelled) = &result {
+        if client_first
+            && peer
+                .as_ref()
+                .zip(requirement)
+                .is_some_and(|(peer, pin)| peer.satisfies(pin))
+        {
+            // Connect v1 reserves a zero-length package frame for cancellation.
+            tokio::time::timeout(Duration::from_secs(3), stream.write_u32(0)).await??;
+        }
+        return Ok(());
+    }
+    if let Some(TransferReply::Package(Delivery {
         package,
         total,
         written,
-    }) = result
+    })) = result
     {
         if receiver_verified
             && !peer
@@ -293,14 +403,26 @@ async fn handle(
         {
             return Err(io::Error::other("Direct import receiver identity changed"));
         }
-        tokio::time::timeout(Duration::from_secs(3), async {
-            stream.write_u32(package.len() as u32).await?;
-            if automatic {
-                stream.write_all(package_code(&package).as_bytes()).await?;
-            }
-            stream.write_all(package.as_bytes()).await
-        })
-        .await??;
+        if vault::direct_session_state(app.state()).map_err(io::Error::other)? != (generation, true)
+        {
+            return Err(io::Error::other("Vault locked before transfer"));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(io::Error::other(
+                "The import request expired before sending",
+            ));
+        }
+        let delivered = matches!(
+            tokio::time::timeout(Duration::from_secs(3), async {
+                stream.write_u32(package.len() as u32).await?;
+                if automatic {
+                    stream.write_all(package_code(&package).as_bytes()).await?;
+                }
+                stream.write_all(package.as_bytes()).await
+            })
+            .await,
+            Ok(Ok(()))
+        );
         *state
             .1
             .lock()
@@ -311,17 +433,61 @@ async fn handle(
             automatic,
             status: ImportStatus {
                 outcomes: None,
-                state: "waiting",
+                state: if delivered { "waiting" } else { "unavailable" },
                 saved: 0,
                 needs_sign_in: 0,
                 failed: 0,
+                unknown: 0,
             },
         });
+        let history_id = uuid::Uuid::new_v4().to_string();
+        let _ = vault::record_direct_history(
+            app,
+            generation,
+            history_id.clone(),
+            total,
+            receiver_verified,
+            None,
+        );
         let _ = written.send(());
+        if !delivered {
+            return Ok(());
+        }
         let handle = app.clone();
         let status_id = id.clone();
         let task = tokio::spawn(async move {
-            receive_status(handle, stream, status_id).await;
+            receive_status(
+                stream,
+                &status_id,
+                &handle.state::<DirectImport>().1,
+                REQUEST_TIMEOUT,
+            )
+            .await;
+            let status = handle
+                .state::<DirectImport>()
+                .1
+                .lock()
+                .ok()
+                .and_then(|receipt| {
+                    receipt
+                        .as_ref()
+                        .filter(|r| {
+                            r.id == status_id
+                                && r.status.state != "waiting"
+                                && r.status.state != "unavailable"
+                        })
+                        .map(|r| (r.status.state.to_owned(), r.status.saved))
+                });
+            if let Some(status) = status {
+                let _ = vault::record_direct_history(
+                    &handle,
+                    generation,
+                    history_id,
+                    total,
+                    receiver_verified,
+                    Some(status),
+                );
+            }
         });
         if let Ok(mut previous) = state.2.lock() {
             if let Some(previous) = previous.replace(task.abort_handle()) {
@@ -332,7 +498,12 @@ async fn handle(
     Ok(())
 }
 
-async fn receive_status(app: AppHandle, mut stream: UnixStream, id: String) {
+async fn receive_status(
+    mut stream: UnixStream,
+    id: &str,
+    receipts: &Mutex<Option<Receipt>>,
+    timeout: Duration,
+) {
     let receive = async {
         loop {
             let size = stream.read_u32().await?;
@@ -343,9 +514,7 @@ async fn receive_status(app: AppHandle, mut stream: UnixStream, id: String) {
             stream.read_exact(&mut bytes).await?;
             let result: ReceiverResult =
                 serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-            let state = app.state::<DirectImport>();
-            let mut receipt = state
-                .1
+            let mut receipt = receipts
                 .lock()
                 .map_err(|_| io::Error::other("Status unavailable"))?;
             let receipt = receipt
@@ -355,15 +524,17 @@ async fn receive_status(app: AppHandle, mut stream: UnixStream, id: String) {
             if receipt.automatic && result.outcomes.is_none() {
                 return Err(io::Error::other("Missing import results"));
             }
-            receipt.status = result.status(receipt.total)?;
+            receipt
+                .status
+                .apply_receipt(result.status(receipt.total)?)?;
             if receipt.status.failed == 0 {
                 return Ok::<(), io::Error>(());
             }
         }
     };
-    let result = tokio::time::timeout(REQUEST_TIMEOUT, receive).await;
+    let result = tokio::time::timeout(timeout, receive).await;
     if !matches!(result, Ok(Ok(()))) {
-        if let Ok(mut receipt) = app.state::<DirectImport>().1.lock() {
+        if let Ok(mut receipt) = receipts.lock() {
             if let Some(receipt) = receipt.as_mut().filter(|receipt| receipt.id == id) {
                 if receipt.status.state == "waiting" {
                     receipt.status.state = "unavailable";
@@ -449,20 +620,23 @@ pub async fn vault_discover_mailspring(
 pub async fn vault_open_mailspring(
     window: WebviewWindow,
     app: AppHandle,
-    id: String,
+    id: Option<String>,
 ) -> Result<(), String> {
     const CLOSED: &str = "Open the Mailspring preview to continue.";
-    if window.label() != "main"
-        || !vault::vault_session_active(app.state())?
-        || !app
+    if window.label() != "main" || !vault::vault_session_active(app.state())? {
+        return Err(CLOSED.into());
+    }
+    if let Some(id) = id {
+        if !app
             .state::<DirectImport>()
             .1
             .lock()
             .map_err(|_| CLOSED)?
             .as_ref()
             .is_some_and(|receipt| receipt.id == id && receipt.automatic)
-    {
-        return Err(CLOSED.into());
+        {
+            return Err(CLOSED.into());
+        }
     }
     let directory = app.path().app_data_dir().map_err(|_| CLOSED)?;
     let pin = automatic_requirement().ok_or(CLOSED)?;
@@ -581,7 +755,9 @@ pub(crate) async fn vault_link_mailspring(
             .map_err(|_| UNAVAILABLE)?
             .map_err(|_| UNAVAILABLE)?;
         let (ready, waiting) = oneshot::channel();
-        tauri::async_runtime::spawn(async move { handle(&app, socket, true, Some(ready)).await });
+        tauri::async_runtime::spawn(
+            async move { handle(&app, socket, true, false, Some(ready)).await },
+        );
         return waiting.await.map_err(|_| {
             "The verified request did not open. Cancel any pending import and try again.".into()
         });
@@ -631,13 +807,14 @@ pub fn vault_direct_request(
     if window.label() != "main" {
         return None;
     }
-    let (id, receiver_verified, automatic) = {
+    let (id, receiver_verified, automatic, client_first) = {
         let pending = state.0.lock().ok()?;
         let pending = pending.as_ref()?;
         (
             pending.id.clone(),
             pending.receiver_verified,
             pending.automatic,
+            pending.client_first,
         )
     };
     Some(DirectRequest {
@@ -645,6 +822,7 @@ pub fn vault_direct_request(
         accounts: vault::direct_account_summaries(&app),
         receiver_verified,
         automatic,
+        client_first,
     })
 }
 
@@ -655,7 +833,9 @@ pub fn vault_direct_cancel(window: WebviewWindow, state: State<'_, DirectImport>
     }
     if let Ok(mut pending) = state.0.lock() {
         if pending.as_ref().is_some_and(|request| request.id == id) {
-            *pending = None;
+            if let Some(request) = pending.take() {
+                let _ = request.reply.send(TransferReply::Cancelled);
+            }
         }
     }
 }
@@ -690,16 +870,24 @@ pub async fn vault_direct_approve(
         }
         pending.take().ok_or(CLOSED)?
     };
-    let package = package?;
+    let package = match package {
+        Ok(package) => package,
+        Err(error) => {
+            if error == crate::quick_unlock::TRANSFER_CANCELLED {
+                let _ = pending.reply.send(TransferReply::Cancelled);
+            }
+            return Err(error);
+        }
+    };
     let code = package_code(&package);
     let (written, delivery) = oneshot::channel();
     pending
         .reply
-        .send(Delivery {
+        .send(TransferReply::Package(Delivery {
             package,
             total,
             written,
-        })
+        }))
         .map_err(|_| CLOSED)?;
     delivery.await.map_err(|_| CLOSED)?;
     Ok(code)
@@ -785,6 +973,30 @@ mod tests {
     }
 
     #[test]
+    fn mixed_receipt_retains_confirmed_and_unknown_results() {
+        let frame = r#"{"saved":1,"needsSignIn":1,"failed":0,"outcomes":["saved","unknown","needs-sign-in"]}"#;
+        let result: ReceiverResult = serde_json::from_str(frame).unwrap();
+        let status = result.status(3).unwrap();
+        assert_eq!(status.state, "attention");
+        assert_eq!(
+            (
+                status.saved,
+                status.needs_sign_in,
+                status.failed,
+                status.unknown
+            ),
+            (1, 1, 0, 1)
+        );
+        assert_eq!(
+            status.outcomes.unwrap(),
+            [Outcome::Saved, Outcome::Unknown, Outcome::NeedsSignIn]
+        );
+        let mismatched = frame.replace(r#""failed":0"#, r#""failed":1"#);
+        let invalid: ReceiverResult = serde_json::from_str(&mismatched).unwrap();
+        assert!(invalid.status(3).is_err());
+    }
+
+    #[test]
     fn ordered_results_must_match_the_totals() {
         let valid: ReceiverResult = serde_json::from_str(
             r#"{"saved":1,"needsSignIn":1,"failed":1,"outcomes":["failed","saved","needs-sign-in"]}"#
@@ -804,6 +1016,156 @@ mod tests {
                 assert!(result.status(3).is_err());
             }
         }
+    }
+
+    fn waiting_receipt() -> Mutex<Option<Receipt>> {
+        Mutex::new(Some(Receipt {
+            id: "synthetic-attempt".into(),
+            package: String::new(),
+            total: 1,
+            automatic: true,
+            status: ImportStatus {
+                state: "waiting",
+                saved: 0,
+                needs_sign_in: 0,
+                failed: 0,
+                unknown: 0,
+                outcomes: None,
+            },
+        }))
+    }
+
+    #[tokio::test]
+    async fn disconnect_missing_or_invalid_receipt_leaves_delivery_unknown() {
+        for input in [None, Some(b"".as_slice()), Some(b"invalid".as_slice())] {
+            let (mut client, vault) = UnixStream::pair().unwrap();
+            let receipt = waiting_receipt();
+            if let Some(payload) = input {
+                if !payload.is_empty() {
+                    client.write_u32(payload.len() as u32).await.unwrap();
+                    client.write_all(payload).await.unwrap();
+                }
+            } else {
+                drop(client);
+            }
+            receive_status(
+                vault,
+                "synthetic-attempt",
+                &receipt,
+                Duration::from_millis(20),
+            )
+            .await;
+            let stored = receipt.into_inner().unwrap().unwrap().status;
+            assert_eq!(stored.state, "unavailable");
+            assert_eq!(stored.saved, 0);
+            assert!(stored.outcomes.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn valid_final_receipt_stops_reading_later_results() {
+        let (mut client, vault) = UnixStream::pair().unwrap();
+        let receipt = waiting_receipt();
+        for body in [
+            br#"{"saved":1,"needsSignIn":0,"failed":0,"outcomes":["saved"]}"#.as_slice(),
+            br#"{"saved":0,"needsSignIn":0,"failed":1,"outcomes":["failed"]}"#.as_slice(),
+        ] {
+            client.write_u32(body.len() as u32).await.unwrap();
+            client.write_all(body).await.unwrap();
+        }
+        receive_status(
+            vault,
+            "synthetic-attempt",
+            &receipt,
+            Duration::from_millis(100),
+        )
+        .await;
+        let stored = receipt.into_inner().unwrap().unwrap().status;
+        assert_eq!(stored.state, "complete");
+        assert_eq!(stored.outcomes.unwrap(), [Outcome::Saved]);
+    }
+
+    #[test]
+    fn transfer_deadline_rejects_expiry_and_caps_the_review_window() {
+        let now = std::time::UNIX_EPOCH + Duration::from_secs(100);
+        assert!(transfer_deadline(99, now).is_err());
+        assert!(transfer_deadline(100, now).is_err());
+        let start = tokio::time::Instant::now();
+        let short = transfer_deadline(101, now).unwrap();
+        let capped = transfer_deadline(1100, now).unwrap();
+        assert!(short >= start + Duration::from_secs(1));
+        assert!(short <= tokio::time::Instant::now() + Duration::from_secs(1));
+        assert!(capped >= start + REQUEST_TIMEOUT);
+        assert!(capped <= tokio::time::Instant::now() + REQUEST_TIMEOUT);
+    }
+
+    #[test]
+    fn retry_receipts_preserve_confirmed_outcomes() {
+        let status = |outcomes: Vec<Outcome>| {
+            ReceiverResult {
+                saved: outcomes
+                    .iter()
+                    .filter(|&&item| item == Outcome::Saved)
+                    .count(),
+                needs_sign_in: outcomes
+                    .iter()
+                    .filter(|&&item| item == Outcome::NeedsSignIn)
+                    .count(),
+                failed: outcomes
+                    .iter()
+                    .filter(|&&item| item == Outcome::Failed)
+                    .count(),
+                outcomes: Some(outcomes),
+            }
+            .status(3)
+            .unwrap()
+        };
+        for unresolved in [Outcome::Failed, Outcome::Unknown] {
+            let original = vec![Outcome::Saved, Outcome::NeedsSignIn, unresolved];
+            let mut current = status(original.clone());
+            assert!(current
+                .apply_receipt(status(vec![
+                    Outcome::Unknown,
+                    Outcome::NeedsSignIn,
+                    Outcome::Saved,
+                ]))
+                .is_err());
+            assert_eq!(current.outcomes.as_ref().unwrap(), &original);
+            current
+                .apply_receipt(status(vec![
+                    Outcome::Saved,
+                    Outcome::NeedsSignIn,
+                    Outcome::Saved,
+                ]))
+                .unwrap();
+            assert_eq!(current.saved, 2);
+            assert_eq!(current.unknown, 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn client_first_rejects_an_unsupported_version_before_reading_the_request() {
+        let (mut client, mut vault) = UnixStream::pair().unwrap();
+        client.write_all(b"mailport-connect-v2\n").await.unwrap();
+        let error =
+            tokio::time::timeout(Duration::from_millis(100), read_client_request(&mut vault))
+                .await
+                .expect("reject version without waiting for a request frame")
+                .err()
+                .expect("unsupported version");
+        assert_eq!(error.to_string(), "Unsupported Connect version");
+    }
+
+    #[tokio::test]
+    async fn client_first_reads_a_versioned_request() {
+        let (mut client, mut vault) = UnixStream::pair().unwrap();
+        let request = test_pending().request.unwrap();
+        let body = test_request_body();
+        client.write_all(CLIENT_REQUEST).await.unwrap();
+        client.write_u32(body.len() as u32).await.unwrap();
+        client.write_all(body.as_bytes()).await.unwrap();
+        let actual = read_client_request(&mut vault).await.unwrap();
+        assert_eq!(actual.verification_code(), request.verification_code());
     }
 
     #[tokio::test]
@@ -872,30 +1234,32 @@ mod tests {
         assert!(pending.take_verified_request("").is_err());
     }
 
-    fn test_pending() -> Pending {
+    fn test_request_body() -> String {
         use std::time::{SystemTime, UNIX_EPOCH};
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        let request = ImportRequest::parse(
-            &serde_json::json!({
-                "format": "mailport-import-request",
-                "version": 1,
-                "requestId": "AAAAAAAAAAAAAAAAAAAAAA==",
-                "clientName": "Mailspring",
-                "expiresAt": now + 60,
-                "publicKey": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
-            })
-            .to_string(),
-        )
-        .unwrap();
+        serde_json::json!({
+            "format": "mailport-import-request",
+            "version": 1,
+            "requestId": "AAAAAAAAAAAAAAAAAAAAAA==",
+            "clientName": "Mailspring",
+            "expiresAt": now + 60,
+            "publicKey": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        })
+        .to_string()
+    }
+
+    fn test_pending() -> Pending {
+        let request = ImportRequest::parse(&test_request_body()).unwrap();
         let (reply, _) = oneshot::channel();
         Pending {
             id: "test".into(),
             request: Some(request),
             receiver_verified: false,
             automatic: false,
+            client_first: false,
             reply,
         }
     }

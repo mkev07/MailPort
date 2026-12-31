@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
-import { clearCachedEmailAvatars } from "../../components/EmailAvatar";
+import { clearCachedEmailAvatars, setAutomaticAvatarLookup, useAutomaticAvatarLookup } from "../../components/EmailAvatar";
 
 const sizeFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 
@@ -11,6 +11,7 @@ function formatSize(bytes: number) {
 }
 
 export function CacheSettings() {
+  const automaticLookup = useAutomaticAvatarLookup();
   const [bytes, setBytes] = useState<number>();
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState("");
@@ -41,9 +42,21 @@ export function CacheSettings() {
 
   return (
     <div className="detail-section">
-      <h3>Cache</h3>
+      <h3>Profile pictures</h3>
+      <label className="privacy-setting">
+        <input
+          type="checkbox"
+          checked={automaticLookup}
+          aria-describedby="automatic-avatar-lookup-note"
+          onChange={(event) => setAutomaticAvatarLookup(event.currentTarget.checked)}
+        />
+        <span>Look up Gravatar photos automatically</span>
+      </label>
+      <p id="automatic-avatar-lookup-note">
+        Gravatar receives a hash of the email address. When lookups are off, MailPort shows initials.
+      </p>
       <p role="status">
-        Profile pictures: {bytes === undefined ? (error ? "Unavailable" : "Calculating…") : formatSize(bytes)}
+        Cached photos: {bytes === undefined ? (error ? "Unavailable" : "Calculating…") : formatSize(bytes)}
       </p>
       <button
         type="button"

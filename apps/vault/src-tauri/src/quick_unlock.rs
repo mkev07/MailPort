@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use zeroize::Zeroizing;
 
+#[cfg(target_os = "macos")]
+pub(crate) const TRANSFER_CANCELLED: &str = "Transfer cancelled. No accounts were sent.";
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Preferences {
@@ -191,7 +194,7 @@ mod mac {
                 let _: () = msg_send![&*context, invalidate];
             }
             return Err(if result == Ok((false, true)) {
-                "Transfer cancelled. No accounts were sent."
+                super::TRANSFER_CANCELLED
             } else {
                 "The transfer wasn’t approved in macOS."
             }
@@ -258,7 +261,7 @@ mod mac {
                     .into(),
             ),
             -34018 => Err(
-                "The macOS Keychain requires a signed MailPort build with Keychain access for Touch ID.".into(),
+                "This build can’t access the protected macOS Keychain. Use a provisioned MailPort build to turn on Touch ID.".into(),
             ),
             _ => Err(format!(
                 "Could not save Touch ID unlock in Keychain (macOS error {status})."

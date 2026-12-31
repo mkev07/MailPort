@@ -53,6 +53,16 @@ and credentials.
 
 ### Direct import on Mac
 
+In the paired **Connect** preview, open Mailspring's **Add Account** or first-run
+setup and choose **Continue with MailPort**. Vault opens for account selection
+and native approval. Mailspring finishes the import and displays the saved
+count and any separate provider sign-ins. **Cancel** while waiting closes the
+request. Mailspring shows **Transfer cancelled** for cancellation on either
+side of the verified client-first flow. The Connect button requires a
+matching paired Mac build.
+
+To start from Vault:
+
 1. Unlock MailPort and select the accounts in the account list.
 2. Choose **Send to Mailspring**. A paired build shows **Verified on this Mac**
    when running, or **Installed on this Mac** if it needs to launch.
@@ -110,10 +120,22 @@ test "${#hash}" = 40
 export MAILPORT_MAILSPRING_APP_REQUIREMENT="cdhash H\"$hash\""
 npm run vault:build -- --bundles app
 vault="target/release/bundle/macos/MailPort Vault.app"
-codesign --force --options runtime --timestamp=none --entitlements apps/vault/src-tauri/Entitlements.plist --sign "$MAILPORT_DEVELOPMENT_IDENTITY" "$vault"
+python3 integrations/mailspring/sign-vault-preview.py "$vault"
 codesign --verify --strict "$vault"
 open "$vault"
 ```
+
+The signing script uses an installed macOS development provisioning profile
+that permits the Vault bundle, the selected signing identity and its Keychain
+access group. Set `MAILPORT_VAULT_PROVISIONING_PROFILE` to choose a specific
+profile. The profile must authorize the Mac running the preview. Keep the
+profile and signing material out of Git. For a local paired preview without
+Touch ID unlock, you can still sign with the standard development entitlements:
+
+```sh
+codesign --force --options runtime --timestamp=none --entitlements apps/vault/src-tauri/Entitlements.plist --sign "$MAILPORT_DEVELOPMENT_IDENTITY" "$vault"
+```
+
 
 The verified route uses a separate same-user Unix socket. Vault checks the
 main process against its embedded requirement and Mailspring checks Vault's
@@ -139,6 +161,13 @@ match exactly and the old pending marker is present. Other entries are preserved
 The old marker can stay in place. The current importer does not use it to block
 the profile. See the [validation notes](../../docs/validation/mailspring-preview.md)
 for the observed behavior and limits.
+
+The client-first route uses a dedicated `connect-v1.sock` listener in Vault.
+Mailspring launches Vault by bundle ID without a transfer payload, then
+verifies the live Vault peer in its main process. It sends a version marker
+and the existing framed request over the verified socket. Vault verifies the
+Mailspring peer before accepting the request and rechecks it before release.
+The Vault-first and manual routes keep their existing sockets.
 
 ## Synthetic UI checks
 

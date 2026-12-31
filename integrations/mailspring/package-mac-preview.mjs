@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire, Module } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { flipFuses, FuseVersion, FuseV1Options } from '@electron/fuses';
 
 if (process.platform !== 'darwin') throw new Error('This preview can only be packaged on macOS.');
@@ -45,6 +46,21 @@ const upstream = buildModule.exports;
 const temp = mkdtempSync(join(tmpdir(), 'mailport-mac-stage-'));
 const output = mkdtempSync(join(tmpdir(), 'mailport-mac-preview-'));
 try {
+  const notices = join(temp, 'licenses');
+  mkdirSync(notices);
+  const mailport = fileURLToPath(new URL('../..', import.meta.url));
+  for (const [source, filename] of [
+    [join(checkout, 'LICENSE.md'), 'Mailspring-LICENSE.md'],
+    [join(electronDist, 'LICENSE'), 'Electron-LICENSE.txt'],
+    [join(electronDist, 'LICENSES.chromium.html'), 'Chromium-LICENSES.html'],
+    // Refresh these notices when the pinned Electron dependency changes.
+    [fileURLToPath(new URL('./licenses/Mantle-MIT.md', import.meta.url)), 'Mantle-MIT.md'],
+    [fileURLToPath(new URL('./licenses/ReactiveObjC-MIT.md', import.meta.url)), 'ReactiveObjC-MIT.md'],
+    [join(mailport, 'LICENSE'), 'MailPort-MIT.txt'],
+    [join(mailport, 'packages/sdk/THIRD_PARTY_NOTICES.md'), 'MailPort-SDK-NOTICES.md'],
+  ]) {
+    copyFileSync(source, join(notices, filename));
+  }
   // Packager accepts a local ZIP, not the installed unpacked distribution.
   const zip = join(temp, `electron-v${electronVersion}-darwin-${process.arch}.zip`);
   execFileSync('/usr/bin/zip', ['-qry', zip, '.'], { cwd: electronDist, stdio: 'inherit' });
@@ -52,7 +68,7 @@ try {
   const info = join(temp, 'Info.plist');
   writeFileSync(info, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>NSPrincipalClass</key><string>AtomApplication</string></dict></plist>\n`);
+<plist version="1.0"><dict><key>NSPrincipalClass</key><string>AtomApplication</string><key>LSMinimumSystemVersion</key><string>13.5</string></dict></plist>\n`);
   const options = upstream.buildPackagerOptions();
   options.ignore.push(/^\/mailport-verify-vault$/);
   upstream.resolveRealSymlinkPaths();
@@ -61,7 +77,7 @@ try {
     appBundleId: 'org.mailport.mailspring-preview', electronVersion,
     electronZipDir: temp, tmpdir: temp, out: output, overwrite: false,
     protocols: [], extendInfo: info, osxSign: undefined, osxNotarize: undefined,
-    extraResource: [join(appDir, 'build', 'resources', 'mac', 'new-mail.mp3'), helper],
+    extraResource: [join(appDir, 'build', 'resources', 'mac', 'new-mail.mp3'), helper, notices],
     // Packager runs hook arrays concurrently; these must run in order.
     afterCopy: serialHooks([
       upstream.runWriteCommitHashIntoPackage,

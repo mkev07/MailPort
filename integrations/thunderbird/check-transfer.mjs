@@ -469,6 +469,15 @@ async function checkAddon(version) {
     "the request button");
   await runPage("document.querySelector('#create-request').click();");
   await statusIncludes("Request ready");
+  await runPage("document.querySelector('#cancel-request').click();");
+  await statusIncludes("Request cancelled. No accounts were imported.");
+  assert.equal(await runPage(`return document.querySelector('#request-details').hidden &&
+    document.querySelector('#transfer-controls').disabled &&
+    !document.querySelector('#save-request').hasAttribute('href') &&
+    !document.querySelector('#request-code').textContent;`), true);
+  assert.ok(!(await readIfPresent(join(profile, "logins.json"))).includes("imap.example.test"));
+  await runPage("document.querySelector('#create-request').click();");
+  await statusIncludes("Request ready");
   const requestCode = await runPage(`document.querySelector("#save-request").click();
     return document.querySelector("#request-code").textContent;`);
   const requestFile = await waitFor(async () => {

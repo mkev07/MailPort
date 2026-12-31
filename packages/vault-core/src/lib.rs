@@ -382,6 +382,41 @@ mod tests {
     }
 
     #[test]
+    fn verifies_a_disposable_local_vault_recovery_copy() {
+        let fixture = vector();
+        let password = fixture["password"].as_str().unwrap();
+        let accounts: Vec<Account> = serde_json::from_value(fixture["accounts"].clone()).unwrap();
+        let metadata = serde_json::json!({ "profile": "Synthetic recovery profile" });
+        let encrypted = seal_local(&accounts, &metadata, password).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let original = directory.path().join("vault.mailport");
+        let recovery = directory.path().join("recovery.mailport");
+
+        write_new_encrypted(&original, &encrypted).unwrap();
+        write_new_encrypted(&recovery, &read_encrypted(&original).unwrap()).unwrap();
+        let restored = read_encrypted(&recovery).unwrap();
+        let (restored_accounts, restored_metadata) =
+            unlock_local::<serde_json::Value>(&restored, password).unwrap();
+        assert_eq!(
+            serde_json::to_value(restored_accounts).unwrap(),
+            fixture["accounts"]
+        );
+        assert_eq!(restored_metadata, metadata);
+        assert!(unlock_local::<serde_json::Value>(&restored, "wrong-recovery-passphrase").is_err());
+
+        let mut damaged: serde_json::Value = serde_json::from_str(&restored).unwrap();
+        let mut tag = STANDARD.decode(damaged["tag"].as_str().unwrap()).unwrap();
+        tag[0] ^= 1;
+        damaged["tag"] = STANDARD.encode(tag).into();
+        write_encrypted(&recovery, &damaged.to_string()).unwrap();
+        assert!(
+            unlock_local::<serde_json::Value>(&read_encrypted(&recovery).unwrap(), password)
+                .is_err()
+        );
+        assert_eq!(read_encrypted(&original).unwrap(), encrypted);
+    }
+
+    #[test]
     fn encrypts_roundtrip_and_rejects_tampering() {
         let v = vector();
         let accounts: Vec<Account> = serde_json::from_value(v["accounts"].clone()).unwrap();

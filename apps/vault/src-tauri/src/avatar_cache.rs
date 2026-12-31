@@ -16,7 +16,13 @@ const CACHE_ERROR: &str = "Could not access the avatar cache.";
 
 pub struct AvatarCache {
     client: Option<Client>,
-    generation: Mutex<u64>,
+    generation: Mutex<CacheGeneration>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct CacheGeneration {
+    revision: u64,
+    cleared: u64,
 }
 
 impl Default for AvatarCache {
@@ -142,7 +148,7 @@ pub async fn vault_avatar(
     let generation = {
         let mut generation = cache.generation.lock().map_err(|_| CACHE_ERROR)?;
         if refresh {
-            *generation = generation.wrapping_add(1);
+            generation.revision = generation.revision.wrapping_add(1);
         } else if let Some(photo) = read_photo(&path) {
             return Ok(photo);
         }
@@ -157,10 +163,22 @@ pub async fn vault_avatar(
         }
         return Ok(None);
     };
-    let photo = data_url(&entry);
+    cache_fetched_photo(&cache, &path, &entry, generation)
+}
+
+fn cache_fetched_photo(
+    cache: &AvatarCache,
+    path: &Path,
+    entry: &[u8],
+    generation: CacheGeneration,
+) -> Result<Option<String>, String> {
     let current = cache.generation.lock().map_err(|_| CACHE_ERROR)?;
-    if *current == generation && (entry.is_empty() || photo.is_some()) {
-        let _ = write_photo(&path, &entry);
+    if current.cleared != generation.cleared {
+        return Ok(None);
+    }
+    let photo = data_url(entry);
+    if current.revision == generation.revision && (entry.is_empty() || photo.is_some()) {
+        let _ = write_photo(path, entry);
     }
     Ok(photo)
 }
@@ -189,9 +207,14 @@ pub fn vault_cache_size(app: AppHandle, cache: State<'_, AvatarCache>) -> Result
 
 #[tauri::command]
 pub fn vault_clear_cache(app: AppHandle, cache: State<'_, AvatarCache>) -> Result<(), String> {
+    clear_cache(&cache, &directory(&app)?)
+}
+
+fn clear_cache(cache: &AvatarCache, path: &Path) -> Result<(), String> {
     let mut generation = cache.generation.lock().map_err(|_| CACHE_ERROR)?;
-    *generation = generation.wrapping_add(1);
-    match fs::remove_dir_all(directory(&app)?) {
+    generation.revision = generation.revision.wrapping_add(1);
+    generation.cleared = generation.cleared.wrapping_add(1);
+    match fs::remove_dir_all(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err(CACHE_ERROR.into()),
@@ -201,6 +224,26 @@ pub fn vault_clear_cache(app: AppHandle, cache: State<'_, AvatarCache>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_the_cache_discards_an_in_flight_photo() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("avatars");
+        let photo = directory.join("a".repeat(32));
+        let entry = b"image/png\nfixture bytes";
+        let cache = AvatarCache::default();
+        let generation = *cache.generation.lock().unwrap();
+        assert!(cache_fetched_photo(&cache, &photo, entry, generation)
+            .unwrap()
+            .is_some());
+
+        clear_cache(&cache, &directory).unwrap();
+        assert!(cache_fetched_photo(&cache, &photo, entry, generation)
+            .unwrap()
+            .is_none());
+        assert_eq!(usage(&directory).unwrap(), 0);
+        assert!(!directory.exists());
+    }
 
     #[test]
     fn cached_photos_and_missing_entries_can_be_reopened_and_measured() {
