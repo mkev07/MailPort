@@ -95,7 +95,19 @@ notices and a provisioned Vault built from local snapshot
 `3ad9948aacb126db923d398d82a67d20a9dd1ade`. Both code signature checks
 passed against the requirements embedded in the opposite app. The Vault
 archive SHA-256 is `14418c2fef897d7c4bb6801f34ac10b7b50aebc5ab5a060f1b189cae5adc5bf7`.
-This development pair is for the paused walkthrough.
+This development pair is for the paused walkthrough. After hosted CI
+passed on `376f897`, the archived Vault digest, both embedded signing
+requirements, and all eight archived Vault notices were verified again.
+The source comparison between the Vault build snapshot and the CI commit
+showed changes only to documentation and the static pair verifier. The
+archive still identifies the original build snapshot and has no runtime
+acceptance evidence for this walkthrough.
+
+The shipping verifier also rejected an incorrect ZIP digest, rejected the
+development-signed archive at the Developer ID check, and rejected an
+incorrect version on the Developer ID archive. With the expected digest,
+identity, and version, the Developer ID archive reached stapler validation
+and failed because it lacks a ticket.
 
 ## Local manual signed-update policy (proposed)
 

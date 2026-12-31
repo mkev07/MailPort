@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CacheSettings } from "./CacheSettings";
 
 type TransferEntry = {
@@ -37,6 +37,22 @@ export function SecurityCenter() {
   const [clearing, setClearing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const historyVersion = useRef(0);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
+  const clearButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const restoreHistoryFocus = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!restoreHistoryFocus.current) return;
+    restoreHistoryFocus.current = false;
+    const target = confirmClear ? cancelButton.current : clearButton.current;
+    (target ?? historyHeading.current)?.focus();
+  }, [confirmClear]);
+
+  function showClearConfirmation(show: boolean) {
+    restoreHistoryFocus.current = true;
+    setConfirmClear(show);
+  }
 
   useEffect(() => {
     let current = true;
@@ -69,7 +85,7 @@ export function SecurityCenter() {
       await invoke("vault_clear_transfer_history");
       historyVersion.current += 1;
       setHistory([]);
-      setConfirmClear(false);
+      showClearConfirmation(false);
     } catch {
       setError("Could not clear transfer history.");
     } finally {
@@ -89,7 +105,7 @@ export function SecurityCenter() {
       <CacheSettings />
 
       <section className="detail-section" aria-labelledby="transfer-history-heading">
-        <h4 id="transfer-history-heading">Transfer history</h4>
+        <h4 id="transfer-history-heading" tabIndex={-1} ref={historyHeading}>Transfer history</h4>
         <p>Transfer history keeps up to 100 summaries for 90 days in your encrypted vault. To stop future sign-ins with a shared password, change or revoke it with your email provider.</p>
         <div role="status">
           {history?.length === 0 && <p>No transfers recorded.</p>}
@@ -109,12 +125,12 @@ export function SecurityCenter() {
           <div className="detail-section">
             <p>Clear history from this vault? Older backups can still contain these entries.</p>
             <div className="security-center-actions">
-              <button type="button" className="secondary" disabled={clearing} onClick={() => setConfirmClear(false)}>Cancel</button>
+              <button type="button" className="secondary" ref={cancelButton} disabled={clearing} onClick={() => showClearConfirmation(false)}>Cancel</button>
               <button type="button" className="secondary" disabled={clearing} onClick={() => void clearHistory()}>{clearing ? "Clearing…" : "Clear history"}</button>
             </div>
           </div>
         ) : (
-          <button type="button" className="secondary" onClick={() => setConfirmClear(true)}>Clear history</button>
+          <button type="button" className="secondary" ref={clearButton} onClick={() => showClearConfirmation(true)}>Clear history</button>
         ))}
         {error && <p role="alert">{error}</p>}
       </section>

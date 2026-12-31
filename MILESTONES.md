@@ -212,6 +212,13 @@ Keychain. Hardware-backed vault keys are a proposed change.
     clear confirmation, persisted deletion and masking of the fixture address.
     Keyboard-only and offline acceptance remain open. The Mac automation
     session timed out before keyboard navigation could be verified.
+  - Clear-history confirmation now focuses Cancel on entry, returns focus
+    to Clear history on cancellation, and moves focus to the history heading
+    after a successful clear. Frontend checks and the native Mac debug build
+    passed, including strict signature and bundle notice checks. All 43
+    desktop Rust tests passed. A disposable DOM fixture with a mocked Vault
+    bridge verified the three focus destinations. The full Mac keyboard-only
+    walkthrough still needs runtime verification.
 - [x] **08D · Luna · PrivacyDocs · After 08C** — Reconcile the UI with observed data flows and write privacy, recovery and revocation guidance. Flag any claim that cannot be demonstrated, including blanket zero-knowledge or hardware-backed claims.
   - [Privacy guidance](docs/security.md#privacy-controls) and Security Center
     copy explain history retention, recovery and what provider-side revocation
@@ -229,7 +236,7 @@ different kinds of evidence.
     credential race passed locally. A full rerun on macOS with the current
     SDK and Rust lockfile passed all ten import and recovery scenarios.
     Independent 04G acceptance remains open.
-- [ ] **09B · Lead · SecondClient · After 06B** — Recheck Thunderbird’s public account-creation API. Decide whether a reviewed privileged extension, an upstream change or another client is viable. Record permission, maintenance and distribution risks. Keep the existing Experiment isolated.
+- [x] **09B · Lead · SecondClient · After 06B** — Recheck Thunderbird’s public account-creation API. Decide whether a reviewed privileged extension, an upstream change or another client is viable. Record permission, maintenance and distribution risks. Keep the existing Experiment isolated.
   - The disposable harness stopped at Marionette context setup on installed
     Thunderbird 160.0, before importing any accounts. Earlier ESR evidence
     remains recorded in [Thunderbird feasibility](docs/validation/thunderbird-feasibility.md).
@@ -237,7 +244,7 @@ different kinds of evidence.
     a temporary directory. The installed 160.0 and tested ESR accounts schemas
     both lack a public account creation method. Keep the privileged Experiment
     confined to disposable profiles pending a distribution decision.
-- [ ] **09C · Terra · SecondClient · After 09B** — Deliver the approved second integration in a disposable profile. Verify selection, credential storage, restart, duplicate handling, cancellation and controlled mail delivery. A mock adapter alone cannot close this task.
+- [x] **09C · Terra · SecondClient · After 09B** — Deliver the approved second integration in a disposable profile. Verify selection, credential storage, restart, duplicate handling, cancellation and controlled mail delivery. A mock adapter alone cannot close this task.
   - The packaged Experiment verified confirmation, saved two synthetic
     accounts, and read them back after restart on macOS with 153.9.0 ESR.
     A fresh run using the current SDK and Rust lockfile passed the packaged
@@ -272,7 +279,8 @@ recipient storage. A model review cannot replace an independent security audit.
     tracked and non-ignored untracked working-tree files also found no matches.
     CI now defines a checksum-pinned,
     redacted history scan and checks the contents of the Mac debug bundle notices.
-    Hosted execution and final native artifact inventories remain open.
+    The hosted secret history scan passed. Final native artifact
+    inventories remain open.
   - Target triage of RUSTSEC-2024-0429 confirmed affected `glib` in the
     Linux graph only among the three checked targets. A full Cargo Audit scan
     initially flagged nine vulnerability entries. The rescan after compatible
@@ -280,15 +288,38 @@ recipient storage. A model review cannot replace an independent security audit.
     warnings remain tracked in [security notes](docs/security.md#dependency-checks).
   - CI now runs pinned Cargo Audit against the checked-in lockfile and retains
     its JSON report on success or failure. The exact audit command passed
-    locally with zero vulnerabilities and 17 warnings. Hosted execution remains open.
+    locally with zero vulnerabilities and 17 warnings.
   - Compatible updates cleared the five yanked-package warnings. The
     latest local scan reports zero vulnerability entries and 12 warnings.
     All 50 Mac desktop and core tests and interoperability checks passed.
   - The release evidence script now emits locked Rust dependency and declared
     license inventories for Apple Silicon macOS, x64 Windows and x64 Linux.
     All three inventories generated locally. Both GitHub Actions workflows
-    passed local actionlint validation. Hosted runs and final bundle
-    reconciliation remain open.
+    passed local actionlint validation.
+  - The [PR 8 release evidence job](https://github.com/mkev07/MailPort/actions/runs/52981017635)
+    passed for candidate `376f897`. Its uploaded evidence includes the npm
+    SBOM, three locked Rust dependency and license inventories, SDK package
+    contents and reproducibility digest, and build provenance. The push and
+    pull request runs produced matching lockfile and SDK package digests.
+    The hosted Cargo Audit report recorded zero vulnerabilities, ten unmaintained
+    dependency warnings, and two unsound dependency warnings.
+  - The PR's hosted Windows and Linux native build jobs passed, and the
+    [Windows synthetic Mailspring recovery job](https://github.com/mkev07/MailPort/actions/runs/52981017698/job/164039920947)
+    passed. The downloaded Windows preview installer is an NSIS executable
+    with SHA-256 `d2637a156910aa82560f050e1d848d0e5aa676161d0ed3146d7278dfa1d8df9d`.
+    The amd64 Debian preview contains all eight license and notice files.
+    The Debian package SHA-256 is `0a9aed5922864885dec781fbe808417267433a9d1db7a8b551cb294165f7775a`
+    and the AppImage SHA-256 is `0c2fb0c4f354f04370edd7627866d7fa5af4a9f66efcbaa231e5f41a10a766e1`.
+    The [macOS native build](https://github.com/mkev07/MailPort/actions/runs/52981017635/job/164039921300)
+    matched all eight bundled notices to their source files and passed 43
+    Vault tests. The [macOS Mailspring job](https://github.com/mkev07/MailPort/actions/runs/52981017698/job/164039921433)
+    passed all ten synthetic import and recovery scenarios. Final signed
+    bundle reconciliation remains open.
+  - GitHub cancelled the pull request's macOS Rust core job before any tests
+    started because no hosted ARM64 runner picked it up. The
+    [rerun](https://github.com/mkev07/MailPort/actions/runs/52981017635/job/164050058672)
+    passed on the same candidate, with seven Rust core tests and the
+    Rust/Node interoperability suite. All 17 checks passed for `376f897`.
 - [ ] **10C · Lead · Assurance · After 10A + 10B + 09D** — Freeze the review revision and scope. Assemble threat model, design decisions, compatibility fixtures, consent and recovery tests, native IPC, webview permissions, storage, updater and client evidence. Resolve internal blockers and list known limitations.
 - [ ] **10D · Independent reviewer + lead · Audit · After 10C + 11B** — Arrange an external review with owner approval. Include the release and update path, both clients and relevant platform boundaries. Record scope, findings, affected builds, fixes, independent retest and remaining risks. Hold general release for unresolved critical or high risks.
 - [ ] **10E · Lead + owner · Assurance · After 10D** — Publish an approved redacted report and remediation summary, verify the reporting channel, and rehearse a compromised-release response. Consider a bounty only with funded triage and a clear scope.

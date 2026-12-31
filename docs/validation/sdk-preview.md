@@ -55,3 +55,9 @@ credential conflict, and concurrent credential changes. Rust core, Vault
 session, and cross-language compatibility checks also passed. These were
 automated runs with disposable data. They do not replace the first-time
 tester walkthrough required by 04G.
+
+After all hosted checks passed on `376f897`, a clean Git export reproduced
+the hosted SDK tarball digest `810921f35619005737dd65930014fca419397639b396fce34b0d82844dcfee1d`.
+All 20 SDK tests passed. A disposable consumer installed that tarball and ran
+the packaged receiver against the same revision's Rust fixture. Ordered
+results, duplicate retry, and receipt-loss handling passed.
