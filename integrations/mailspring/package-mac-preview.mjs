@@ -68,7 +68,7 @@ try {
   const info = join(temp, 'Info.plist');
   writeFileSync(info, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>NSPrincipalClass</key><string>AtomApplication</string></dict></plist>\n`);
+<plist version="1.0"><dict><key>NSPrincipalClass</key><string>AtomApplication</string><key>LSMinimumSystemVersion</key><string>13.5</string></dict></plist>\n`);
   const options = upstream.buildPackagerOptions();
   options.ignore.push(/^\/mailport-verify-vault$/);
   upstream.resolveRealSymlinkPaths();

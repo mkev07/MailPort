@@ -289,11 +289,11 @@ different kinds of evidence.
 **Goal.** Supply reviewable evidence for the entire chain from unlock through
 recipient storage. A model review cannot replace an independent security audit.
 
-- [ ] **10A · Luna · Assurance · After 03A** — Draft a release evidence index and private reporting procedure. Cover dependencies, supported versions, severity handling, response ownership, remediation, disclosure and incident notices. Confirm an actual private channel before advertising one.
+- [x] **10A · Luna · Assurance · After 03A** — Draft a release evidence index and private reporting procedure. Cover dependencies, supported versions, severity handling, response ownership, remediation, disclosure and incident notices. Confirm an actual private channel before advertising one.
   - [Evidence index and reporting procedure](docs/release-assurance.md) drafted.
     GitHub private vulnerability reporting was enabled and verified through
-    the repository API. Maintainer notification delivery still needs a
-    private rehearsal before promoting the channel.
+    the repository API. The maintainer notification rehearsal remains open
+    under 10E before promoting the channel.
 - [ ] **10B · Terra · CI · After 06D + 08D + 09A + 09C** — Add repeatable dependency, secret, license and artifact checks. Produce a dependency inventory, build provenance and reproducibility comparison. Triage advisories against shipped targets. Keep signing keys out of untrusted jobs.
   - Local npm audit and SDK artifact checks passed. CI now defines an npm
     SBOM, Cargo metadata and SDK package evidence job. A redacted Gitleaks
@@ -349,6 +349,11 @@ recipient storage. A model review cannot replace an independent security audit.
   - All 17 checks passed on `cfb46b2`, which adds the approval and
     mixed-receipt regressions. The final Mac Node 22 rerun passed the
     SDK tests, Vault type check and frontend build.
+  - All 17 checks passed on `a9f07dc`. The
+    [macOS native job](https://github.com/mkev07/MailPort/actions/runs/53031693880/job/164209419142)
+    matched all eight Vault notices and passed all 45 desktop tests,
+    including the approval guard's idle-expiry case. The new Mailspring
+    framework notices were verified in a separate local signed build.
   - On `f3d3dca`, the [hosted Linux job](https://github.com/mkev07/MailPort/actions/runs/52987216022/job/164080109210)
     observed the AppImage open a visible Vault window from a live FUSE mount
     and initialize an isolated profile. The Debian and AppImage launch

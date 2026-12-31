@@ -234,6 +234,16 @@ linkage and framework packaging. Statically linked and bundled JavaScript
 components still need reconciliation against their license inventories
 for the distribution artifacts.
 
+### Deployment target check
+
+The archived development peer's verifier inherited macOS 27.3 from the
+build host. A separate signed build pins the verifier to macOS 13.5 to
+match Mailsync and declares 13.5 in the preview's Info.plist. Both fields
+were verified after packaging, and the bundle passed strict signature
+verification. Optional Mailspring local AI libraries in the Apple Silicon
+bundle require macOS 14. Runtime acceptance on older macOS releases is
+still open.
+
 ## Local manual signed-update policy (proposed)
 
 **Status: proposal only.** MailPort currently documents building, Developer ID
