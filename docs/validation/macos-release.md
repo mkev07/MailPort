@@ -250,8 +250,11 @@ The local development pair uses the packaging and verifier changes from
 `287f929`. Vault was rebuilt against the updated Mailspring signature.
 Both signatures and embedded pairing requirements verified after
 extracting the ZIPs. All eight Vault notices matched their sources.
-The Mailspring app declares macOS 13.5 and includes the Mantle and
-ReactiveObjC notices. Runtime acceptance remains deferred.
+The Mailspring app declares macOS 13.5. All seven extracted Mailspring
+license and notice files matched their packaging sources byte for byte,
+including the pinned Electron and Chromium notices and the Mantle and
+ReactiveObjC framework licenses. Redistribution review and runtime
+acceptance remain open.
 
 | Archive | SHA-256 |
 | --- | --- |
