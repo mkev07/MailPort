@@ -195,7 +195,9 @@ Keychain. Hardware-backed vault keys are a proposed change.
 - [ ] **07E · Lead + owner · Recovery · After 07C + 07D** — Decide on an optional user-held recovery key and encrypted backup. Keep backup distinct from a recipient-bound transfer. Restore a disposable vault on a clean profile, test wrong and lost recovery material, and explain unrecoverable cases before setup.
   - Keep v1 recovery passphrase-based and defer an independent recovery key.
     Restore passed using the desktop backend with a fresh disposable vault
-    path and no quick-unlock state. Setup already tells users to keep their
+    path and no quick-unlock state. An incorrect passphrase leaves the vault
+    locked and both backup files byte-for-byte unchanged. The correct
+    passphrase then restores the accounts and profile. Setup tells users to keep their
     passphrase because MailPort cannot recover it. Desktop UI restore remains open.
 
 ## 08 Security Center and privacy

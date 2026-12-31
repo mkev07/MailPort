@@ -1213,11 +1213,16 @@ mod tests {
             &mailport_core::read_encrypted(&original).unwrap(),
         )
         .unwrap();
+        let original_bytes = std::fs::read(&original).unwrap();
+        let restored_bytes = std::fs::read(&state.path).unwrap();
         assert!(
             unlock_with_passphrase(&state, 0, Zeroizing::new("incorrect passphrase".into()))
                 .is_err()
         );
         assert!(state.session.lock().unwrap().is_none());
+
+        assert_eq!(std::fs::read(&original).unwrap(), original_bytes);
+        assert_eq!(std::fs::read(&state.path).unwrap(), restored_bytes);
 
         let start = std::sync::Barrier::new(2);
         let (first, second) = std::thread::scope(|scope| {
