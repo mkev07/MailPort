@@ -133,8 +133,12 @@ the compact chooser review, remain open. See the [interaction spec](docs/connect
     alongside confirmed saves and sign-in results. The synthetic Mailspring
     test sends one saved and one unknown outcome through its mocked native
     bridge. Vault's Rust receipt tests accepted the mixed result, rejected
-    inconsistent counts, and retained legacy receipt support. Both preview
-    apps need a fresh signed build before native acceptance.
+    inconsistent counts, and retained legacy receipt support.
+    The [hosted macOS recovery job](https://github.com/mkev07/MailPort/actions/runs/53013789126/job/164157864236)
+    also passed the mixed-receipt scenario on `cfb46b2`. The
+    [signed development pair](docs/validation/macos-release.md#current-walkthrough-pair)
+    includes the fix and passed static signature checks. Native acceptance
+    remains deferred.
 - [ ] **04G · Lead + owner · MacProof · After 04F** — Run the complete two-direction acceptance matrix in the guide. Record time, app switches, code prompts, errors and recovery. A new tester must be able to finish the verified path without verbal guidance.
 
 ## 05 Public demo and feedback
@@ -337,6 +341,9 @@ recipient storage. A model review cannot replace an independent security audit.
     clear-history keyboard focus fix. The final macOS Rust core rerun
     passed seven tests and the Rust/Node interoperability suite after
     earlier cancellations caused by hosted ARM64 runner capacity.
+  - All 17 checks passed on `cfb46b2`, which adds the approval and
+    mixed-receipt regressions. The final Mac Node 22 rerun passed the
+    SDK tests, Vault type check and frontend build.
   - On `f3d3dca`, the [hosted Linux job](https://github.com/mkev07/MailPort/actions/runs/52987216022/job/164080109210)
     observed the AppImage open a visible Vault window from a live FUSE mount
     and initialize an isolated profile. The Debian and AppImage launch

@@ -178,7 +178,7 @@ These values were extracted from the signed development bundles. Review the
 entitlements of each executable, including helpers, in the intended
 Developer ID distribution artifacts before approving redistribution.
 
-### Current walkthrough Vault
+### Walkthrough Vault from f3d3dca
 
 A clean export of `f3d3dca` produced a fresh Apple Development Vault
 paired with the existing signed Mailspring preview. Its archive SHA-256 is
@@ -194,6 +194,28 @@ Apple Silicon. Both bundles reported Team ID `UYVH33TFF7`.
 | Mailspring preview | `org.mailport.mailspring-preview` | 1.26.2 | `bc7d9fac10a7f82b8e476777ba311ac87a3b1c74` |
 
 Runtime acceptance and distribution verification remain open.
+
+### Current walkthrough pair
+
+Both Apple Development previews were rebuilt with the MailPort changes from
+`cfb46b2`, which passed all 17 hosted checks. The Vault ZIP SHA-256 is
+`ecfcb9f0b264136a02a75c87470f85c2cd00930aab807d891aab0182f9dc6e6b`.
+After extraction, both embedded code-signing requirements and all eight
+Vault notices verified. All five Mailspring notices matched their source
+files byte for byte.
+
+| Component | CDHash |
+| --- | --- |
+| Vault | `4e0f58a11ab3289f85b790fbf387b7c7294063f1` |
+| Mailspring preview | `3fc268da2a4aa8f79bf69418a71863dd022363f5` |
+
+The Mailspring ZIP SHA-256 is
+`08ec6009b5392fedf5622cb7eb7f844953d0ecb5ca3ef97160931a71dbad73cf`.
+Both pairing requirements verified again with both apps extracted from
+their ZIP archives into a fresh directory.
+
+This pair includes the approval guard, ordered mixed import results and
+Mailspring focus fix. Live acceptance remains deferred.
 
 ## Local manual signed-update policy (proposed)
 

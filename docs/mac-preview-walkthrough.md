@@ -5,17 +5,25 @@ record must specify the Mac versions, Vault archive checksum, version and
 signing team, and the exact Mailspring preview paired with it. Use a disposable
 macOS account and Mailspring profile with test mailboxes only.
 
+The [current local development pair](validation/macos-release.md#current-walkthrough-pair)
+uses MailPort revision `cfb46b2`. Use the pair verifier in step 2 for
+this development build. The release archive verifier in step 1 applies
+to a notarized distribution build.
+
 ## Install
 
-1. Verify the Vault archive using the [release verifier](validation/macos-release.md#verify-an-archive-locally)
+1. Verify the archives before extracting them. For the development pair,
+   run `shasum -a 256 "$vault_zip" "$mailspring_zip"` and compare both
+   digests with the preview record. For a notarized Vault release, use the
+   [release verifier](validation/macos-release.md#verify-an-archive-locally)
    and the values from the preview record. Stop if verification fails.
-2. Extract Vault into the test account's Applications folder. Use the paired
-   Mailspring build listed in the preview record. If binary redistribution
-   is unavailable, follow the [local Mailspring build guide](../integrations/mailspring/README.md)
-   for the documented pinned checkout and pairing instructions.
-   For a locally provisioned development pair, run
+2. Extract both apps into the test account's Applications folder. For the
+   development pair, run
    `bash scripts/verify-macos-preview-pair.sh "$vault_app" "$mailspring_app"`
-   from the checkout to verify both embedded signing requirements before testing.
+   from the checkout. Use the actual paths to the extracted apps.
+   If a Mailspring binary is unavailable, follow the
+   [local Mailspring build guide](../integrations/mailspring/README.md)
+   to build and pair the previews.
 3. Open Vault, create a test vault, and add two test accounts. Keep the
    test passphrase available for fallback. Touch ID quick unlock requires a
    build with the applicable Keychain provisioning.
