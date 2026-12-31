@@ -395,7 +395,9 @@ An earlier notarized candidate does not cover the current pair.
   - [Manual update policy and validation matrix](docs/validation/macos-release.md)
     drafted. The archive verifier accepted the earlier notarized candidate
     and rejected a wrong digest, wrong version and ad hoc signature.
-    Exact-candidate upgrade, rollback and identity tests remain open.
+    It also rejected a modified preview archive and the unmodified
+    development-signed preview. Upgrade, rollback and signing identity
+    checks on the final release candidate remain open.
 - [ ] **11C · Lead + owner · Packaging · After 10C + 11B** — Build from a reviewed clean revision. Verify Developer ID, hardened runtime, notarization, stapling, Gatekeeper and archive digest for each distributable Mac artifact. Re-run first install, migration, Touch ID, cold transfer, receipt and uninstall with disposable data on a clean Mac profile.
   - Built a private Vault archive from a local Git snapshot. Developer ID,
     hardened runtime and all eight notices passed verification after

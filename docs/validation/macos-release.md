@@ -328,6 +328,8 @@ The verifier extracts into a temporary directory after the digest check,
 verifies Developer ID and hardened runtime, and checks the stapled ticket
 and Gatekeeper. It passed against the archived `476efbc` candidate and
 rejected a wrong digest, wrong version and the ad hoc debug bundle.
+With the `287f929` Vault preview, the verifier rejected a modified ZIP at
+the digest check and the original ZIP at the Developer ID requirement.
 
 ### Proposed validation matrix
 
@@ -339,9 +341,9 @@ untested rows **not run**; do not infer acceptance from build success.
 | --- | --- | --- | --- |
 | Current baseline | Inspect the documented candidate and the current build configuration. | Clearly distinguish the notarized candidate evidence from the present packaging configuration and any preview signature. | Earlier candidate's signing, notarization, stapling and Gatekeeper checks are recorded above. Fresh-install runtime acceptance and public distribution are pending. Current updater behavior is not documented. |
 | Authorized identity | Sign a release candidate with the authorized Developer ID Application identity; inspect nested code and designated requirement. | Strict verification succeeds; Team ID, bundle ID and requirement match the release record; hardened runtime is enabled. | Proposed; verify for the exact candidate. |
-| Wrong or ad-hoc identity | Substitute a different Team ID, development identity or ad-hoc signature. | Reject before install; preserve installed app and user data. | Proposed; not established as an automated enforcement behavior. |
+| Wrong or ad-hoc identity | Substitute a different Team ID, development identity or ad-hoc signature. | Reject before install; preserve installed app and user data. | Verifier rejected the development-signed `287f929` preview and the ad hoc debug bundle. |
 | Authenticated handoff | Retrieve the artifact and expected digest via the approved access-controlled channel. | Authorized operator can authenticate the source; artifact digest matches the separately recorded expected value. | Proposed; no authenticated public distribution is currently claimed. |
-| Tampered or substituted artifact | Change one byte or replace the app after the digest is recorded. | Digest and/or strict signature verification fails; candidate is rejected before replacement. | Proposed; verify manually. |
+| Tampered or substituted artifact | Change one byte or replace the app after the digest is recorded. | Digest and/or strict signature verification fails; candidate is rejected before replacement. | Verifier rejected a copy of the `287f929` ZIP with one byte appended. |
 | Notarization and Gatekeeper | Validate the stapled ticket and assess the extracted app on a clean supported Mac. | Stapler validation and Gatekeeper assessment succeed for the exact artifact. | Passed for the earlier Apple Silicon candidate described above; repeat for each candidate. |
 | Fresh install | Install the exact approved candidate on a clean supported account. | App launches, reports the expected version and identity, and synthetic-data smoke checks pass. | Pending for the documented candidate. |
 | Supported in-place update | Start at the immediately previous supported version and install the approved newer candidate manually. | App and synthetic data remain usable; recorded version and migration outcome match expectations. | Proposed; no update path or runtime acceptance is documented. |
