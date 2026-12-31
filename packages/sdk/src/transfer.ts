@@ -8,3 +8,5 @@ export function transferPackageCode(serialized: string): string {
   const hash = createHash('sha256').update(packageBytes(serialized)).digest();
   return formatTransferCode(hash);
 }
+
+export { connectAccounts } from './connect.js';

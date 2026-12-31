@@ -34,6 +34,17 @@ under SIL Open Font License 1.1. See Allo-OFL.txt in the bundled licenses
 directory (source: licenses/Allo-OFL.txt). MailPort application
 code remains MIT licensed.
 
+## Paper Mono
+
+MailPort bundles [Paper Mono](https://github.com/paper-design/paper-mono)
+under the SIL Open Font License 1.1. See PaperMono-OFL.txt in the bundled
+licenses directory.
+
+## Hugeicons
+
+MailPort uses the MIT-licensed Hugeicons free icon set and React renderer.
+See Hugeicons-MIT.txt in the bundled licenses directory.
+
 ## Sonner
 
 MailPort uses [Sonner](https://github.com/emilkowalski/sonner) under the MIT

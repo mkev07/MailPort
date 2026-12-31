@@ -45,3 +45,156 @@ its digest together. Verify on a separate account or machine using the
 Developer ID signing and notarization establish distribution integrity.
 Touch ID unlock and transfer approval also need to be exercised with the
 final app identity and entitlement configuration.
+
+## Current packaging review
+
+| Artifact | Inventory | Release work |
+| --- | --- | --- |
+| MailPort Vault | Uses Tauri macOS private APIs for window presentation and bundles Allo, Sonner, the Tauri Clipboard Manager notices, Gravatar Quick Editor and app artwork. The entitlement file enables JIT and unsigned executable memory. The local Touch ID signing script adds the app identifier and Keychain access group from the development profile. | Review each private API and entitlement against the intended Developer ID build. Verify the exact bundle's notices, artwork rights, and the corresponding-source obligations documented for Gravatar. |
+| Mailspring preview | Packages a pinned upstream Mailspring checkout with Electron, a native verifier, the MailPort patch and bundled SDK. Local preview signing establishes the paired test identity. | Inventory the actual bundle's framework notices, third-party components, upstream redistribution terms and branding before providing a binary to testers. |
+| SDK tarball | Includes the MIT license and notices for bundled browser components. | Recheck the packed inventory from the approved release revision. Public SDK publication is a separate decision. |
+
+The earlier notarized candidate and the local development-signed pair are
+recorded as different artifacts. Verify signing, notarization, Gatekeeper,
+and per-artifact license obligations on the candidate intended for distribution.
+
+On 31 December 2026, a fresh local Apple Silicon debug Vault build passed
+strict recursive signature verification and all eight bundled notices matched
+their source files. The bundle identifier was `org.mailport.vault`, the ad
+hoc signature had no Team ID, and the embedded entitlements enabled JIT and
+unsigned executable memory. The Cargo.lock SHA-256 was
+`d9ef17dc59e727bf830fe69474e99a0b080cfca37327227405888fa2fdad8aa1`.
+Developer ID signing, notarization, and runtime acceptance are separate
+checks for the distributable candidate.
+
+## Local Developer ID build
+
+A clean export of local snapshot `eca848bbceedc2f22628079b0e8711ddc6da985d`
+produced a Vault-only Apple Silicon archive with SHA-256
+`852af8bb6bc1583048f79f3b0c1341fef9ede5b0bc38ff431209385903793c2b`.
+The extracted bundle passed strict Developer ID verification for
+`org.mailport.vault` and Team ID `UYVH33TFF7`. The built app reported
+hardened runtime, and all eight extracted notices matched their sources.
+The shipping verifier validated the archive digest, expected Developer ID,
+bundle version and hardened runtime, then stopped at stapler validation
+because the archive has no notarization ticket. Gatekeeper acceptance and
+testing with a paired Mailspring release build remain open.
+
+A subsequent local Vault build used snapshot
+`880c08b8b49b63ddf34357070fdb352216c6624d` and the updated Cargo.lock
+with SHA-256 `4104f1473ef3701d5c9e2c6d884cccccd209d5db3bfc183f8863b179edd05754`.
+The Vault executable contains the exact code-signing requirement for the
+existing signed Mailspring preview. Developer ID, hardened runtime and
+eight notices passed local checks. The ZIP SHA-256 is
+`05d53dd78d58d6034a7531afa30ed81095761d96ac59a3ad5709a6f41ef44aa1`.
+This was a static pair check. Signed runtime behavior, notarization and
+distribution review remain open.
+
+The later development pair uses the Mailspring preview with bundled
+notices and a provisioned Vault built from local snapshot
+`3ad9948aacb126db923d398d82a67d20a9dd1ade`. Both code signature checks
+passed against the requirements embedded in the opposite app. The Vault
+archive SHA-256 is `14418c2fef897d7c4bb6801f34ac10b7b50aebc5ab5a060f1b189cae5adc5bf7`.
+This development pair is for the paused walkthrough.
+
+## Local manual signed-update policy (proposed)
+
+**Status: proposal only.** MailPort currently documents building, Developer ID
+signing, notarization, stapling, Gatekeeper assessment and local digest
+creation. It does not document an implemented updater, update feed, authenticated
+artifact service, automatic version enforcement, or a tested rollback path. The
+following policy describes a manual workflow for future local validation; it is
+not evidence that those controls exist or that users can obtain updates.
+
+### Proposed operator policy
+
+1. **Approve one exact candidate.** Build from a clean, reviewed revision and
+   record the revision, build number, supported macOS range, bundle identifier,
+   artifact filename and SHA-256 digest. The release operator verifies the
+   artifact they intend to hand off, not a similarly named build.
+2. **Use the production class of identity.** Sign the distributed app with the
+   authorized Apple Developer ID Application certificate for MailPort and the
+   hardened runtime. Record the certificate subject, Team ID, bundle identifier,
+   designated requirement and certificate validity/expiry in the private
+   release record. Never place the private key in the repository or artifact.
+   A development or ad-hoc signature is not eligible for this update path.
+3. **Authenticate the handoff.** Provide the notarized, stapled artifact and
+   digest through an access-controlled channel whose account and transport are
+   authenticated. Communicate the expected digest through that same controlled
+   release record or another authenticated channel. A checksum downloaded
+   beside an artifact from an unauthenticated location does not authenticate
+   either item. Do not treat Gatekeeper alone as proof that the artifact is the
+   approved MailPort release.
+4. **Validate before replacing an installation.** On a clean test account,
+   verify the digest, strict code signature, expected Developer ID Team ID and
+   designated requirement, notarization ticket and Gatekeeper assessment. Then
+   install and launch the exact candidate. Refuse an unexpected identity,
+   invalid or missing ticket where required, digest mismatch, or unsupported
+   version; retain the existing installation and report the failure.
+5. **Handle compatibility explicitly.** Record the candidate's supported
+   source and destination versions. Test the immediately previous supported
+   version and any documented skipped-version path. A version outside that
+   matrix must not be silently upgraded or downgraded: stop, preserve the
+   current app and its user data, and require a separately reviewed migration
+   or recovery procedure. Never promise that app rollback reverses vault data
+   migrations.
+6. **Keep a recoverable prior app.** Before replacement, retain the previous
+   verified app bundle and its release record. Test restoring it by reinstalling
+   the prior bundle and launching it. Do not overwrite or delete vault data as
+   part of app rollback. If the previous version cannot read data changed by a
+   newer version, treat rollback as blocked and use the documented data recovery
+   plan; no such migration/rollback guarantee is currently established here.
+7. **Respond to key loss or revocation.** Stop signing and distribution with a
+   lost, suspected-compromised, expired or revoked certificate. Preserve the
+   affected release records, identify artifacts signed by that identity, and
+   assess whether Apple revocation or compromise status affects Gatekeeper
+   acceptance. Do not relabel an old artifact or claim that a new checksum
+   repairs its trust. Resume only with a newly authorized Developer ID identity,
+   a freshly signed and notarized candidate, and a user-authenticated notice
+   that identifies affected versions and the verified recovery channel. Existing
+   manual distribution has no documented automatic trust-key rotation or
+   revocation mechanism.
+
+### Verify an archive locally
+
+Take the expected digest, Team ID and version from the trusted release record.
+
+```sh
+bash scripts/verify-macos-vault.sh "$archive" "$expected_sha256" "$team_id" "$expected_version"
+```
+
+The verifier extracts into a temporary directory after the digest check,
+verifies Developer ID and hardened runtime, and checks the stapled ticket
+and Gatekeeper. It passed against the archived `476efbc` candidate and
+rejected a wrong digest, wrong version and the ad hoc debug bundle.
+
+### Proposed validation matrix
+
+Record observed result, macOS version, hardware, source revision, artifact
+filename and digest, operator, date, and evidence location for each run. Mark
+untested rows **not run**; do not infer acceptance from build success.
+
+| Scenario | Setup and action | Expected result | Current evidence/status |
+| --- | --- | --- | --- |
+| Current baseline | Inspect the documented candidate and the current build configuration. | Clearly distinguish the notarized candidate evidence from the present packaging configuration and any preview signature. | Earlier candidate's signing, notarization, stapling and Gatekeeper checks are recorded above. Fresh-install runtime acceptance and public distribution are pending. Current updater behavior is not documented. |
+| Authorized identity | Sign a release candidate with the authorized Developer ID Application identity; inspect nested code and designated requirement. | Strict verification succeeds; Team ID, bundle ID and requirement match the release record; hardened runtime is enabled. | Proposed; verify for the exact candidate. |
+| Wrong or ad-hoc identity | Substitute a different Team ID, development identity or ad-hoc signature. | Reject before install; preserve installed app and user data. | Proposed; not established as an automated enforcement behavior. |
+| Authenticated handoff | Retrieve the artifact and expected digest via the approved access-controlled channel. | Authorized operator can authenticate the source; artifact digest matches the separately recorded expected value. | Proposed; no authenticated public distribution is currently claimed. |
+| Tampered or substituted artifact | Change one byte or replace the app after the digest is recorded. | Digest and/or strict signature verification fails; candidate is rejected before replacement. | Proposed; verify manually. |
+| Notarization and Gatekeeper | Validate the stapled ticket and assess the extracted app on a clean supported Mac. | Stapler validation and Gatekeeper assessment succeed for the exact artifact. | Passed for the earlier Apple Silicon candidate described above; repeat for each candidate. |
+| Fresh install | Install the exact approved candidate on a clean supported account. | App launches, reports the expected version and identity, and synthetic-data smoke checks pass. | Pending for the documented candidate. |
+| Supported in-place update | Start at the immediately previous supported version and install the approved newer candidate manually. | App and synthetic data remain usable; recorded version and migration outcome match expectations. | Proposed; no update path or runtime acceptance is documented. |
+| Unsupported source or skipped version | Start from an older, newer, or otherwise excluded version. | Stop without silently replacing the app or modifying user data; explain the supported recovery route. | Proposed; compatibility enforcement is not documented. |
+| Interrupted update | Interrupt copying/installing before launch; then retry. | No partially trusted app is launched; prior verified app remains recoverable and retry is deterministic. | Proposed; no updater transaction behavior is claimed. |
+| App rollback | Restore the retained prior bundle after an app-only update. | Prior bundle passes its original identity checks and launches when data compatibility permits; user data is not deleted. | Proposed; compatibility with any future data migration remains unverified. |
+| Lost or revoked key | Simulate unavailable credentials in a disposable release environment; separately review the revoked-certificate response. | No signing with the unavailable/revoked identity; affected builds are identifiable; recovery uses a newly authorized identity and verified candidate. | Proposed; key rotation and revocation response are not currently documented as implemented. |
+
+### Evidence required before adopting this policy
+
+The operator should attach a per-candidate release record containing the source
+revision, supported-version statement, signing identity details, notarization
+and Gatekeeper results, artifact digest, authenticated handoff method, test
+matrix results, rollback result and unresolved failures. Keep credential and
+private-key material out of this record. Until these checks are completed for a
+specific candidate, this section remains a proposal and does not authorize
+publication or imply that an updater exists.

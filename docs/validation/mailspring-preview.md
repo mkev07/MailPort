@@ -185,3 +185,88 @@ the Transfer sidebar and clicked **View** on the completion notification. The
 sidebar reopened with the same receipt. This check simulated the native bridge.
 The owner separately verified cold and warm Mac transfers, cancellation and
 restart persistence with the signed local preview pair.
+
+
+## Client-first Connect preview
+
+The pinned Mailspring patch applies to a clean upstream checkout and passed
+TypeScript. The Vault Rust suite passed, including versioned client-first
+request parsing and rejection of an unsupported version. Vault's frontend
+checks and the existing synthetic verified Mailspring receiver test passed.
+The owner confirmed the signed client-first pair completed an import without
+pairing codes and showed **Import complete**. Client-first cancellation, retry,
+and the wider consent matrix remain open. Development previews continue to offer explicit
+manual pairing and encrypted file import.
+
+
+The owner confirmed client-first cancellation left Mailspring's accounts
+unchanged. The preview then described a cancelled request as a connection
+failure. The updated pair sends an explicit cancellation outcome on the
+verified client-first channel before any package is released. Mailspring
+shows **Transfer cancelled**, keeps the retry action available, and reports
+an unexplained disconnect separately. The owner confirmed the updated Mailspring preview displayed **Transfer cancelled**.
+
+
+Vault now reports **Status unknown** when a package write fails after
+delivery starts or a valid receipt never arrives. For a retry receipt, Vault
+preserves previously confirmed **Saved** and **Needs sign-in** outcomes and
+rejects contradictory updates. A Rust regression test covers rejection and
+successful reconciliation. The owner confirmed that locking Vault during client-first review cleared
+the approval screen and Mailspring showed an interruption. The recipient
+account list and a fresh retry after locking have yet to be confirmed.
+Interruption after delivery starts remains open.
+
+
+The owner confirmed Vault's post-unlock interruption toast could focus
+Mailspring. The updated toast now offers **Try again** first. Vault uses
+its verified invitation to request a fresh account review, and keeps
+**Open Mailspring** available if the invitation fails. The owner confirmed the signed-pair retry worked from the updated toast.
+
+Vault’s Transfer panel now links to the existing passport cards for the
+exact accounts in the transfer. It adds password disclosure and sign-in
+labels to the review. An automated frontend check with a simulated native bridge passed for an
+empty selection, one selection, a mixed selection, a long address, reduced
+motion, and 100 selected accounts. Keyboard activation focused the passport
+card section. The approval command received the ordered selection and the
+simulated receipt rendered 100 results. Signed-pair mixed acceptance remains
+open.
+
+The owner confirmed a signed mixed transfer saved the password account and
+listed Gmail under **Sign in separately**. Mailspring now offers **Sign in
+with Google** beside pending Google accounts and routes that action through
+its existing Gmail setup. The synthetic provider test verifies that the
+button appears and no Gmail credentials were saved before provider sign-in.
+Live authorization and mail connectivity remain open.
+
+
+The owner confirmed the Google sign-in action worked. No follow-up
+mail connectivity check was reported. Vault also now uses a single
+monotonic review deadline and rechecks it immediately before release.
+The Rust regression checks an expired request, a near expiry, and the
+maximum review window. After correcting the Mac’s app registration, the owner confirmed that
+Mailspring opened the current Vault from a closed state and reached review
+after unlock without pairing codes.
+
+Rust socket-pair tests exercised the production receipt reader with a
+disconnect, no receipt before timeout, a malformed receipt and a second
+result after a final receipt. The first three left the result unknown.
+The extra result did not replace the completed outcome. A synthetic frontend
+check confirmed the same unknown state in both the Transfer panel and toast
+without any completion heading. These checks used no live mail accounts.
+
+### Mac acceptance recap
+
+| Check | Evidence |
+| --- | --- |
+| Client-first launch, review and native approval | Owner confirmed warm and cold launch on the signed preview, a code-free import and a completion receipt. |
+| Vault-first launch and restart | Owner confirmed both launch states and restart persistence on the Milestone 1 pair. The Connect retry uses this direction, and the owner confirmed it reopens review in Vault. |
+| Cancel, lock and recover | Owner confirmed cancellation, the interrupted status after locking and a fresh review after retrying in Vault. |
+| Mixed import and Google handoff | Owner confirmed a password account saved, Gmail was deferred and the Google action worked. The synthetic run checked no deferred credentials were written. |
+| Expiry and receipt errors | Rust tests cover expiry, the maximum review window, disconnect, malformed and missing receipts, and ignoring later results after completion. The simulated Vault UI showed Status unknown. |
+| Local persistence and recovery | The final synthetic Mac run passed verified transport, encrypted file import, provider sign-in, failed write, both crash points, orphan recovery, credential conflict and concurrent credential changes. |
+| Signed bundle identity | Both current bundles passed strict signature verification, and the running Vault had its Connect socket open. |
+| Unassisted usability and provider connectivity | No independent unassisted run, full accessibility pass, or new live mail connectivity result was recorded. |
+
+These results combine owner tests on the named preview generations with
+synthetic tests of the current code. They do not constitute a fresh
+end-to-end run on the latest pair.

@@ -6,6 +6,26 @@ use std::collections::BTreeMap;
 pub struct Profiles {
     pub items: Vec<Profile>,
     pub assignments: BTreeMap<String, String>,
+    #[serde(default)]
+    pub transfer_history: Vec<TransferHistoryEntry>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferHistoryEntry {
+    pub id: String,
+    pub timestamp: u64,
+    pub method: String,
+    pub outcome: String,
+    pub recipient: Option<String>,
+    pub selected: usize,
+    pub saved: Option<usize>,
+}
+
+pub fn retain_history(entries: &mut Vec<TransferHistoryEntry>, now: u64) {
+    entries.retain(|entry| entry.timestamp <= now && now - entry.timestamp < 90 * 24 * 60 * 60);
+    entries.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+    entries.truncate(100);
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -101,6 +121,60 @@ impl Profiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_metadata_defaults_history_and_retention_limits_entries() {
+        let profiles: Profiles = serde_json::from_str(r#"{"items":[],"assignments":{}}"#).unwrap();
+        assert!(profiles.transfer_history.is_empty());
+        let now = 100 * 24 * 60 * 60;
+        let mut entries: Vec<_> = (0..105)
+            .map(|i| TransferHistoryEntry {
+                id: i.to_string(),
+                timestamp: now - i,
+                method: "direct".into(),
+                outcome: "unknown".into(),
+                recipient: None,
+                selected: 1,
+                saved: None,
+            })
+            .collect();
+        entries.push(TransferHistoryEntry {
+            id: "old".into(),
+            timestamp: 1,
+            ..entries[0].clone()
+        });
+        retain_history(&mut entries, now);
+        assert_eq!(entries.len(), 100);
+        assert_eq!(entries[0].id, "0");
+        assert_eq!(entries[99].id, "99");
+    }
+
+    #[test]
+    fn history_stays_encrypted_and_clear_keeps_backup_readable() {
+        let mut profiles = Profiles::default();
+        profiles.transfer_history.push(TransferHistoryEntry {
+            id: "local-test-id".into(),
+            timestamp: 42,
+            method: "file".into(),
+            outcome: "exported".into(),
+            recipient: None,
+            selected: 2,
+            saved: None,
+        });
+        let backup = mailport_core::seal_local(&[], &profiles, "test-passphrase").unwrap();
+        assert!(!backup.contains("local-test-id"));
+        let (_, restored): (_, Profiles) =
+            mailport_core::unlock_local(&backup, "test-passphrase").unwrap();
+        assert_eq!(restored.transfer_history.len(), 1);
+        profiles.transfer_history.clear();
+        let cleared = mailport_core::seal_local(&[], &profiles, "test-passphrase").unwrap();
+        let (_, restored): (_, Profiles) =
+            mailport_core::unlock_local(&cleared, "test-passphrase").unwrap();
+        assert!(restored.transfer_history.is_empty());
+        let (_, old): (_, Profiles) =
+            mailport_core::unlock_local(&backup, "test-passphrase").unwrap();
+        assert_eq!(old.transfer_history.len(), 1);
+    }
 
     #[test]
     fn editing_and_moving_keep_stable_profile_identity() {

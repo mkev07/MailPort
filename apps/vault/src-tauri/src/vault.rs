@@ -1,5 +1,5 @@
 use crate::{
-    profiles::{Profile, Profiles},
+    profiles::{retain_history, Profile, Profiles, TransferHistoryEntry},
     quick_unlock,
 };
 use mailport_core::{
@@ -15,7 +15,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 use zeroize::Zeroizing;
 
@@ -122,11 +122,12 @@ fn summaries(session: &Session) -> Vec<Summary> {
         })
         .collect()
 }
-fn expire(session: &mut Option<Session>) {
+fn expire(session: &mut Option<Session>, lock_generation: &AtomicU64) {
     if session
         .as_ref()
         .is_some_and(|s| s.paused_remaining.is_none() && s.touched.elapsed() >= IDLE_LIMIT)
     {
+        lock_generation.fetch_add(1, Ordering::Relaxed);
         *session = None;
     }
 }
@@ -134,9 +135,15 @@ fn with_session<T>(
     app: &AppHandle,
     f: impl FnOnce(&mut Session, &PathBuf) -> Result<T>,
 ) -> Result<T> {
-    let state = app.state::<VaultState>();
+    with_vault_session(&app.state::<VaultState>(), f)
+}
+
+fn with_vault_session<T>(
+    state: &VaultState,
+    f: impl FnOnce(&mut Session, &PathBuf) -> Result<T>,
+) -> Result<T> {
     let mut guard = state.session.lock().map_err(|_| "Vault is unavailable.")?;
-    expire(&mut guard);
+    expire(&mut guard, &state.lock_generation);
     let session = guard
         .as_mut()
         .ok_or("Your vault is locked. Unlock it to continue.")?;
@@ -153,7 +160,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 #[tauri::command]
 pub fn vault_session_active(state: tauri::State<VaultState>) -> Result<bool> {
     let mut session = state.session.lock().map_err(|_| "Vault is unavailable.")?;
-    expire(&mut session);
+    expire(&mut session, &state.lock_generation);
     Ok(session.is_some())
 }
 
@@ -174,7 +181,7 @@ fn auto_lock_state(session: &Session) -> AutoLockState {
 #[tauri::command]
 pub fn vault_auto_lock_state(state: tauri::State<VaultState>) -> Result<Option<AutoLockState>> {
     let mut session = state.session.lock().map_err(|_| "Vault is unavailable.")?;
-    expire(&mut session);
+    expire(&mut session, &state.lock_generation);
     Ok(session.as_ref().map(auto_lock_state))
 }
 
@@ -184,7 +191,7 @@ pub fn vault_set_auto_lock_paused(
     paused: bool,
 ) -> Result<AutoLockState> {
     let mut guard = state.session.lock().map_err(|_| "Vault is unavailable.")?;
-    expire(&mut guard);
+    expire(&mut guard, &state.lock_generation);
     let session = guard
         .as_mut()
         .ok_or("Your vault is locked. Unlock it to continue.")?;
@@ -195,7 +202,7 @@ pub fn vault_set_auto_lock_paused(
 #[tauri::command]
 pub fn vault_status(state: tauri::State<VaultState>) -> Result<Status> {
     let mut session = state.session.lock().map_err(|_| "Vault is unavailable.")?;
-    expire(&mut session);
+    expire(&mut session, &state.lock_generation);
     let preferences = state
         .quick_preferences
         .lock()
@@ -249,24 +256,38 @@ pub async fn vault_unlock(app: AppHandle, password: String) -> Result<()> {
         .state::<VaultState>()
         .lock_generation
         .load(Ordering::Relaxed);
-    blocking(move || {
-        let state = app.state::<VaultState>();
-        let mut guard = state.session.lock().map_err(|_| "Vault is unavailable.")?;
-        state.check_lock_generation(generation)?;
-        let (accounts, profiles) =
-            mailport_core::unlock_local(&mailport_core::read_encrypted(&state.path)?, &password)?;
-        let (accounts, profiles) =
-            remove_legacy_samples(&state.path, &password, accounts, profiles)?;
-        *guard = Some(Session {
-            accounts,
-            profiles,
-            password,
-            touched: Instant::now(),
-            paused_remaining: None,
-        });
-        Ok(())
-    })
-    .await
+    blocking(move || unlock_with_passphrase(&app.state::<VaultState>(), generation, password)).await
+}
+
+fn unlock_with_passphrase(
+    state: &VaultState,
+    generation: u64,
+    password: Zeroizing<String>,
+) -> Result<()> {
+    let mut guard = state.session.lock().map_err(|_| "Vault is unavailable.")?;
+    expire(&mut guard, &state.lock_generation);
+    state.check_lock_generation(generation)?;
+    if guard.is_some() {
+        return Err("The vault is already unlocked.".into());
+    }
+    let (accounts, profiles) =
+        mailport_core::unlock_local(&mailport_core::read_encrypted(&state.path)?, &password)?;
+    let (accounts, mut profiles) =
+        remove_legacy_samples(&state.path, &password, accounts, profiles)?;
+    let previous_count = profiles.transfer_history.len();
+    retain_history(&mut profiles.transfer_history, history_now());
+    if profiles.transfer_history.len() != previous_count {
+        let encrypted = mailport_core::seal_local(&accounts, &profiles, &password)?;
+        mailport_core::write_encrypted(&state.path, &encrypted)?;
+    }
+    *guard = Some(Session {
+        accounts,
+        profiles,
+        password,
+        touched: Instant::now(),
+        paused_remaining: None,
+    });
+    Ok(())
 }
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -304,6 +325,7 @@ pub async fn vault_quick_unlock(app: AppHandle, method: QuickMethod) -> Result<(
             _ => return Err("Set up Touch ID unlock first.".into()),
         };
         let mut session = state.session.lock().map_err(|_| "Vault is unavailable.")?;
+        expire(&mut session, &state.lock_generation);
         if generation != state.lock_generation.load(Ordering::Relaxed) || session.is_some() {
             return Err(
                 "The vault changed while you were unlocking it. Try again if it is locked.".into(),
@@ -477,6 +499,112 @@ fn update_profiles(
     mailport_core::write_encrypted(path, &encrypted)?;
     session.profiles = profiles;
     Ok(())
+}
+
+fn history_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+#[tauri::command]
+pub fn vault_transfer_history(app: AppHandle) -> Result<Vec<TransferHistoryEntry>> {
+    with_session(&app, |session, _| {
+        let mut history = session.profiles.transfer_history.clone();
+        retain_history(&mut history, history_now());
+        Ok(history)
+    })
+}
+
+#[tauri::command]
+pub async fn vault_clear_transfer_history(app: AppHandle) -> Result<()> {
+    let generation = app
+        .state::<VaultState>()
+        .lock_generation
+        .load(Ordering::Relaxed);
+    blocking(move || {
+        with_session(&app, |session, path| {
+            app.state::<VaultState>()
+                .check_lock_generation(generation)?;
+            update_profiles(session, path, |profiles| {
+                profiles.transfer_history.clear();
+                Ok(())
+            })
+        })
+    })
+    .await
+}
+
+fn append_history(
+    session: &mut Session,
+    path: &std::path::Path,
+    entry: TransferHistoryEntry,
+) -> Result<()> {
+    update_profiles(session, path, |profiles| {
+        profiles.transfer_history.push(entry);
+        retain_history(&mut profiles.transfer_history, history_now());
+        Ok(())
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn record_direct_history(
+    app: &AppHandle,
+    generation: u64,
+    id: String,
+    selected: usize,
+    verified: bool,
+    status: Option<(String, usize)>,
+) -> Result<()> {
+    persist_direct_history(
+        &app.state::<VaultState>(),
+        generation,
+        id,
+        selected,
+        verified,
+        status,
+    )?;
+    let _ = app.emit("vault-transfer-history-changed", ());
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn persist_direct_history(
+    state: &VaultState,
+    generation: u64,
+    id: String,
+    selected: usize,
+    verified: bool,
+    status: Option<(String, usize)>,
+) -> Result<()> {
+    with_vault_session(state, |session, path| {
+        state.check_lock_generation(generation)?;
+        update_profiles(session, path, |profiles| {
+            if let Some((outcome, saved)) = status {
+                if let Some(entry) = profiles
+                    .transfer_history
+                    .iter_mut()
+                    .find(|entry| entry.id == id)
+                {
+                    entry.outcome = outcome;
+                    entry.saved = Some(saved);
+                }
+            } else {
+                profiles.transfer_history.push(TransferHistoryEntry {
+                    id,
+                    timestamp: history_now(),
+                    method: "direct".into(),
+                    outcome: "unknown".into(),
+                    recipient: verified.then(|| "Mailspring".into()),
+                    selected,
+                    saved: None,
+                });
+            }
+            retain_history(&mut profiles.transfer_history, history_now());
+            Ok(())
+        })
+    })
 }
 
 #[tauri::command]
@@ -674,7 +802,7 @@ pub async fn vault_export(
             return Err("Choose a destination outside the vault's own file.".into());
         }
         quick_unlock::approve_transfer()?;
-        with_session(&app, |session, _| {
+        with_session(&app, |session, vault_path| {
             if generation != state.lock_generation.load(Ordering::Relaxed) {
                 return Err(
                     "The vault was locked during approval. Start the transfer again.".into(),
@@ -683,6 +811,23 @@ pub async fn vault_export(
             let selected = mailport_core::select_accounts(&session.accounts, &ids)?;
             let encrypted = request.seal(&selected)?;
             mailport_core::write_encrypted(&path, &encrypted)?;
+            if append_history(
+                session,
+                vault_path,
+                TransferHistoryEntry {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    timestamp: history_now(),
+                    method: "file".into(),
+                    outcome: "exported".into(),
+                    recipient: None,
+                    selected: selected.len(),
+                    saved: None,
+                },
+            )
+            .is_ok()
+            {
+                let _ = app.emit("vault-transfer-history-changed", ());
+            }
             Ok(Some(SavedTransfer {
                 code: package_code(&encrypted),
                 file_name: path
@@ -781,7 +926,7 @@ pub(crate) fn direct_account_summaries(app: &AppHandle) -> Vec<(String, String)>
     let Ok(mut session) = state.session.lock() else {
         return vec![];
     };
-    expire(&mut session);
+    expire(&mut session, &state.lock_generation);
     session.as_ref().map_or_else(Vec::new, |session| {
         session
             .accounts
@@ -792,6 +937,16 @@ pub(crate) fn direct_account_summaries(app: &AppHandle) -> Vec<(String, String)>
 }
 
 #[cfg(target_os = "macos")]
+pub(crate) fn direct_session_state(state: tauri::State<VaultState>) -> Result<(u64, bool)> {
+    let mut session = state.session.lock().map_err(|_| "Vault is unavailable.")?;
+    expire(&mut session, &state.lock_generation);
+    Ok((
+        state.lock_generation.load(Ordering::Relaxed),
+        session.is_some(),
+    ))
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) async fn approve_direct_accounts(
     app: AppHandle,
     ids: Vec<String>,
@@ -799,14 +954,28 @@ pub(crate) async fn approve_direct_accounts(
 ) -> Result<String> {
     blocking(move || {
         let state = app.state::<VaultState>();
-        let generation = with_session(&app, |session, _| {
-            mailport_core::select_accounts(&session.accounts, &ids)?;
-            Ok(state.lock_generation.load(Ordering::Relaxed))
+        let snapshot = |accounts: &[Account]| {
+            serde_json::to_vec(accounts)
+                .map(Zeroizing::new)
+                .map_err(|_| "Could not verify the selected accounts.".to_owned())
+        };
+        let (generation, reviewed) = with_session(&app, |session, _| {
+            let selected = mailport_core::select_accounts(&session.accounts, &ids)?;
+            Ok((
+                state.lock_generation.load(Ordering::Relaxed),
+                snapshot(&selected)?,
+            ))
         })?;
         quick_unlock::approve_transfer()?;
         with_session(&app, |session, _| {
             state.check_lock_generation(generation)?;
             let selected = mailport_core::select_accounts(&session.accounts, &ids)?;
+            if *reviewed != *snapshot(&selected)? {
+                return Err(
+                    "The selected accounts changed during approval. Review them and try again."
+                        .into(),
+                );
+            }
             request.seal(&selected).map_err(str::to_owned)
         })
     })
@@ -835,7 +1004,7 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
         std::thread::sleep(Duration::from_secs(2));
         if let Some(state) = handle.try_state::<VaultState>() {
             if let Ok(mut session) = state.session.lock() {
-                expire(&mut session);
+                expire(&mut session, &state.lock_generation);
             }
         }
     });
@@ -850,6 +1019,115 @@ pub fn vault_touch(app: AppHandle) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn late_receipt_cannot_update_history_after_lock_and_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = VaultState {
+            path: directory.path().join("vault.mailport"),
+            session: Mutex::new(None),
+            quick_preferences: Mutex::new(quick_unlock::Preferences::default()),
+            quick_operation: Mutex::new(()),
+            touch_id_available: false,
+            lock_generation: AtomicU64::new(0),
+        };
+        let password = "synthetic history fixture";
+        let unlock = |generation| {
+            unlock_with_passphrase(&state, generation, Zeroizing::new(password.into()))
+        };
+        let encrypted = mailport_core::seal_local(&[], &Profiles::default(), password).unwrap();
+        mailport_core::write_new_encrypted(&state.path, &encrypted).unwrap();
+        unlock(0).unwrap();
+        persist_direct_history(&state, 0, "test-event".into(), 1, true, None).unwrap();
+        let before_lock = mailport_core::read_encrypted(&state.path).unwrap();
+
+        state.lock().unwrap();
+        let complete = || Some(("complete".into(), 1));
+        assert!(
+            persist_direct_history(&state, 0, "test-event".into(), 1, true, complete()).is_err()
+        );
+        unlock(1).unwrap();
+        assert!(
+            persist_direct_history(&state, 0, "test-event".into(), 1, true, complete()).is_err()
+        );
+        let after_reopen = mailport_core::read_encrypted(&state.path).unwrap();
+        assert_eq!(before_lock, after_reopen);
+        let (_, profiles) =
+            mailport_core::unlock_local::<Profiles>(&after_reopen, password).unwrap();
+        assert_eq!(profiles.transfer_history.len(), 1);
+        assert_eq!(profiles.transfer_history[0].outcome, "unknown");
+        assert!(profiles.transfer_history[0].saved.is_none());
+    }
+
+    #[test]
+    fn restores_in_a_fresh_desktop_state_and_accepts_only_one_concurrent_unlock() {
+        let source = tempfile::tempdir().unwrap();
+        let destination = tempfile::tempdir().unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../docs/vectors/v1.json")).unwrap();
+        let accounts: Vec<Account> = serde_json::from_value(fixture["accounts"].clone()).unwrap();
+        let password = fixture["password"].as_str().unwrap();
+        let mut profiles = Profiles::default();
+        profiles.items.push(Profile {
+            id: "restored-profile".into(),
+            name: "Synthetic profile".into(),
+            color: "#123456".into(),
+            avatar: crate::profiles::Avatar::Icon("work".into()),
+        });
+        profiles
+            .assign(accounts[0].id.clone(), Some("restored-profile".into()))
+            .unwrap();
+        let encrypted = mailport_core::seal_local(&accounts, &profiles, password).unwrap();
+        let original = source.path().join("vault.mailport");
+        mailport_core::write_new_encrypted(&original, &encrypted).unwrap();
+        let state = VaultState {
+            path: destination.path().join("vault.mailport"),
+            session: Mutex::new(None),
+            quick_preferences: Mutex::new(quick_unlock::Preferences::default()),
+            quick_operation: Mutex::new(()),
+            touch_id_available: false,
+            lock_generation: AtomicU64::new(0),
+        };
+        mailport_core::write_new_encrypted(
+            &state.path,
+            &mailport_core::read_encrypted(&original).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            unlock_with_passphrase(&state, 0, Zeroizing::new("incorrect passphrase".into()))
+                .is_err()
+        );
+        assert!(state.session.lock().unwrap().is_none());
+
+        let start = std::sync::Barrier::new(2);
+        let (first, second) = std::thread::scope(|scope| {
+            let unlock = || {
+                start.wait();
+                unlock_with_passphrase(&state, 0, Zeroizing::new(password.into()))
+            };
+            let first = scope.spawn(unlock);
+            let second = scope.spawn(unlock);
+            (first.join().unwrap(), second.join().unwrap())
+        });
+        assert_ne!(first.is_ok(), second.is_ok());
+        assert_eq!(
+            first.err().or(second.err()).as_deref(),
+            Some("The vault is already unlocked.")
+        );
+        {
+            let session = state.session.lock().unwrap();
+            let session = session.as_ref().unwrap();
+            assert_eq!(session.accounts[0].id, accounts[0].id);
+            assert_eq!(session.profiles.assignments, profiles.assignments);
+            assert_eq!(session.profiles.items[0].name, profiles.items[0].name);
+        }
+        state.lock().unwrap();
+        assert!(unlock_with_passphrase(&state, 0, Zeroizing::new(password.into())).is_err());
+        assert!(state.session.lock().unwrap().is_none());
+        unlock_with_passphrase(&state, 1, Zeroizing::new(password.into())).unwrap();
+        assert_eq!(mailport_core::read_encrypted(&original).unwrap(), encrypted);
+    }
 
     #[test]
     fn explicit_lock_clears_a_paused_session_and_invalidates_pending_unlocks() {
@@ -885,10 +1163,14 @@ mod tests {
             })
         };
         let mut expired = make(Instant::now() - IDLE_LIMIT - Duration::from_secs(1));
-        expire(&mut expired);
+        let generation = AtomicU64::new(0);
+        expire(&mut expired, &generation);
         assert!(expired.is_none());
+        assert_eq!(generation.load(Ordering::Relaxed), 1);
+        expire(&mut expired, &generation);
+        assert_eq!(generation.load(Ordering::Relaxed), 1);
         let mut recent = make(Instant::now());
-        expire(&mut recent);
+        expire(&mut recent, &generation);
         assert!(recent.is_some());
     }
 
@@ -905,14 +1187,15 @@ mod tests {
         let remaining = session.remaining();
         session.touched = Instant::now() - IDLE_LIMIT - Duration::from_secs(1);
         let mut slot = Some(session);
-        expire(&mut slot);
+        let generation = AtomicU64::new(0);
+        expire(&mut slot, &generation);
         let session = slot.as_mut().unwrap();
         assert_eq!(session.remaining(), remaining);
         session.set_paused(false);
         assert!(session.remaining() <= remaining);
         assert!(session.remaining() > remaining - Duration::from_secs(1));
         session.touched = Instant::now() - IDLE_LIMIT;
-        expire(&mut slot);
+        expire(&mut slot, &generation);
         assert!(slot.is_none());
     }
 }

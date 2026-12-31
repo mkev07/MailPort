@@ -1,6 +1,26 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { GravatarQuickEditorCore } from "@gravatar-com/quick-editor";
+import { readFlag, writeFlag } from "../features/settings/model/storageFlags";
+
+const avatarLookupKey = "mailport.privacy.automaticAvatars";
+const lookupChanges = new EventTarget();
+let automaticAvatarLookup = readFlag(avatarLookupKey) === true;
+
+function subscribeToAvatarLookup(notify: () => void) {
+  lookupChanges.addEventListener("change", notify);
+  return () => lookupChanges.removeEventListener("change", notify);
+}
+
+export function useAutomaticAvatarLookup() {
+  return useSyncExternalStore(subscribeToAvatarLookup, () => automaticAvatarLookup, () => false);
+}
+
+export function setAutomaticAvatarLookup(enabled: boolean) {
+  automaticAvatarLookup = enabled;
+  writeFlag(avatarLookupKey, enabled);
+  lookupChanges.dispatchEvent(new Event("change"));
+}
 
 const shifts = [
   7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5,
@@ -95,19 +115,22 @@ export function EmailAvatar({
   fallbackName?: string;
   className?: string;
 }) {
+  const canLookUp = useAutomaticAvatarLookup() && lookup;
   const hash = useMemo(() => email ? avatarHash(email) : "", [email]);
   const subscribe = useCallback((notify: () => void) => {
     avatarUpdates.addEventListener(hash, notify);
     return () => avatarUpdates.removeEventListener(hash, notify);
   }, [hash]);
-  const getPhoto = () => lookup ? decodedAvatars.get(hash) : undefined;
+  const getPhoto = () => canLookUp ? decodedAvatars.get(hash) : undefined;
   const photo = useSyncExternalStore(subscribe, getPhoto, () => undefined);
 
   useEffect(() => {
-    if (!lookup || !hash || decodedAvatars.has(hash)) return;
-    const timer = window.setTimeout(() => loadAvatar(hash), 400);
+    if (!canLookUp || !hash || decodedAvatars.has(hash)) return;
+    const timer = window.setTimeout(() => {
+      if (automaticAvatarLookup) loadAvatar(hash);
+    }, 400);
     return () => window.clearTimeout(timer);
-  }, [hash, lookup]);
+  }, [hash, canLookUp]);
 
   return (
     <span className={className} aria-hidden="true">

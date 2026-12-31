@@ -234,7 +234,7 @@ export function useNativeButtonGlass() {
               ),
             ),
           ]
-            .filter((element) => !element.closest(".account-profile-options"))
+            .filter((element) => !element.closest(".account-profile-options, .unlock-input-actions, .editor-more-fields"))
             .flatMap((button) => {
               // Native overlays cannot move with WebKit's compositor scroll.
               // Use the in-page control until this container settles.

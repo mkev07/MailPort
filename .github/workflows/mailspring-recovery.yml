@@ -57,7 +57,7 @@ jobs:
       - name: Run disposable verified and file import recovery scenarios
         run: |
           checkout="$RUNNER_TEMP/mailspring-preview"
-          for scenario in verified success provider-sign-in write-error crash-before crash-after legacy-orphan credential-conflict credential-race; do
+          for scenario in verified connect-sdk success provider-sign-in write-error crash-before crash-after legacy-orphan credential-conflict credential-race; do
             node integrations/mailspring/check-import-ui.cjs "$checkout" "$scenario"
           done
 

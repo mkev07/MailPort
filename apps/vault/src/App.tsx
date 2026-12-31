@@ -12,13 +12,13 @@ import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { LoadingLabel } from "./components/LoadingLabel";
+import { LoadingLabel, Spinner } from "./components/LoadingLabel";
 import { DeleteDropDots } from "./components/DeleteDropDots";
 import { EmailAvatar, openGravatarEditor } from "./components/EmailAvatar";
-import { ArrowDownCircle, CheckCircle, ClipboardPaste, Copy, Eye, EyeOff, RefreshCw, Trash2 } from "./shared/ui/icons";
+import { ArrowDownCircle, CheckCircle, ClipboardPaste, Copy, Eye, EyeOff, Fingerprint, RefreshCw, Trash2 } from "./shared/ui/icons";
 import { tintChannels } from "./features/settings/model/tint";
 import { readFlag, writeFlag } from "./features/settings/model/storageFlags";
-import { CacheSettings } from "./features/settings/CacheSettings";
+import { SecurityCenter } from "./features/settings/SecurityCenter";
 import { useAccountDrag } from "./useAccountDrag";
 import { useNativeButtonGlass } from "./useNativeButtonGlass";
 import {
@@ -367,6 +367,7 @@ function Modal({
   );
 }
 type DirectImportRequest = {
+  clientFirst: boolean;
   id: string;
   accounts: [id: string, email: string][];
   receiverVerified: boolean;
@@ -463,15 +464,26 @@ type PassphraseError = { field: PassphraseField; message: string };
 function PasswordFields({
   creating,
   issue,
+  busy,
+  touchId,
   onInput,
 }: {
   creating: boolean;
   issue: PassphraseError | undefined;
+  busy: boolean;
+  touchId?: { pending: boolean; unlock: () => void };
   onInput: (field: PassphraseField) => void;
 }) {
+  const [revealed, setRevealed] = useState<PassphraseField>();
+  useEffect(() => {
+    if (busy) setRevealed(undefined);
+  }, [busy]);
   const fields: readonly PassphraseField[] = creating ? ["password", "confirm"] : ["password"];
   return fields.map((field) => {
     const message = issue?.field === field ? issue.message : undefined;
+    const show = revealed === field;
+    const biometric = field === "password" ? touchId : undefined;
+    const revealLabel = `${show ? "Hide" : "Show"} ${field === "confirm" ? "confirmation passphrase" : "master passphrase"}`;
     return (
       <div className="unlock-field" key={field}>
         <label htmlFor={`unlock-${field}`}>
@@ -479,18 +491,37 @@ function PasswordFields({
             ? "Confirm master passphrase"
             : creating ? "Master passphrase" : "Enter Master Passphrase"}
         </label>
-        <input
-          id={`unlock-${field}`}
-          name={field}
-          autoFocus={field === "password"}
-          type="password"
-          aria-invalid={message ? true : undefined}
-          aria-describedby={message ? `unlock-${field}-error` : undefined}
-          onInput={() => onInput(field)}
-          autoComplete={creating ? "new-password" : "current-password"}
-          required
-          minLength={12}
-        />
+        <div className="unlock-input" data-touch-id={biometric ? "" : undefined}>
+          <input
+            id={`unlock-${field}`}
+            name={field}
+            autoFocus={field === "password"}
+            type={show ? "text" : "password"}
+            aria-invalid={message ? true : undefined}
+            aria-describedby={message ? `unlock-${field}-error` : undefined}
+            onInput={() => onInput(field)}
+            autoComplete={creating ? "new-password" : "current-password"}
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            minLength={12}
+          />
+          <div className="unlock-input-actions">
+            <button type="button" aria-label={revealLabel} title={revealLabel}
+              aria-controls={`unlock-${field}`}
+              onClick={() => setRevealed(show ? undefined : field)}>
+              {show ? <EyeOff size={17} /> : <Eye size={17} />}
+            </button>
+            {biometric && (
+              <button type="button" className="unlock-touch-id"
+                aria-label={biometric.pending ? "Opening vault with Touch ID" : "Unlock with Touch ID"}
+                title="Unlock with Touch ID" aria-busy={biometric.pending}
+                onClick={biometric.unlock}>
+                <Fingerprint size={22} />
+              </button>
+            )}
+          </div>
+        </div>
         {message && (
           <p id={`unlock-${field}-error`} className="passphrase-error" role="alert">
             {message}
@@ -762,6 +793,28 @@ function AccountForm({
     saveWidth: number;
     gap: number;
   }>();
+  const editorFields = useRef<HTMLDivElement>(null);
+  const moreFieldsButton = useRef<HTMLButtonElement>(null);
+  const [moreFieldsBelow, setMoreFieldsBelow] = useState(false);
+  useEffect(() => {
+    const fields = editorFields.current;
+    if (!fields || initial.id || privateView) return;
+    const update = () => {
+      const remaining = fields.scrollHeight - fields.clientHeight - fields.scrollTop;
+      const hasMore = fields.clientHeight > 0 && remaining > 2;
+      if (!hasMore && document.activeElement === moreFieldsButton.current) cancelButton.current?.focus();
+      setMoreFieldsBelow(hasMore);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(fields);
+    for (const child of fields.children) observer.observe(child);
+    fields.addEventListener("scroll", update, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      fields.removeEventListener("scroll", update);
+    };
+  }, [initial.id, privateView]);
   const saveButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -1034,7 +1087,7 @@ function AccountForm({
 
   return (
     <form className="account-editor-form" hidden={privateView} onSubmit={submit}>
-      <div className="account-editor-fields">
+      <div className="account-editor-fields" ref={editorFields}>
         <div className="detail-heading">
           <h2 id="editor-heading" tabIndex={-1}>
             {initial.id ? "Edit account" : "Add account"}
@@ -1052,6 +1105,7 @@ function AccountForm({
                 <button
                   type="button"
                   className="secondary"
+                  aria-describedby="gravatar-editor-note"
                   onClick={() => {
                     if (!openGravatarEditor(draft.email)) {
                       toast.error("Could not open the Gravatar editor.");
@@ -1062,6 +1116,7 @@ function AccountForm({
                 </button>
               )}
             </div>
+            {domain && <p id="gravatar-editor-note" className="field-hint">Opening the Gravatar editor shares this email address with Gravatar.</p>}
             <div className="form-grid account-basics">
               <Field label="Email address">
                 <div className="discovery-email-field" data-found={lookup === "found" || undefined}>
@@ -1256,6 +1311,20 @@ function AccountForm({
         </fieldset>
       </div>
       <div className="dialog-actions editor-actions" data-floating-action={outsideAction && (outsideAction.saveWidth ? "both" : "cancel")}>
+        {!initial.id && moreFieldsBelow && (
+          <button ref={moreFieldsButton} type="button" className="editor-more-fields" disabled={busy}
+            onClick={() => {
+              const fields = editorFields.current;
+              if (!fields) return;
+              fields.scrollBy({
+                top: fields.clientHeight * 0.75,
+                behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+              });
+            }}>
+            <ArrowDownCircle size={16} aria-hidden="true" />
+            <span>More fields below</span>
+          </button>
+        )}
         <button
           type="button"
           ref={cancelButton}
@@ -1713,12 +1782,14 @@ function AccountPassportCard({
   privateView,
   maskPhotos,
   onOpen,
+  reviewingTransfer,
 }: {
   account: Summary;
   active: boolean;
   privateView: boolean;
   maskPhotos: boolean;
   onOpen: () => void;
+  reviewingTransfer: boolean;
 }) {
   const email = privateView ? maskPrivateText(account.email) : account.email;
   const name = account.displayName || email;
@@ -1726,7 +1797,8 @@ function AccountPassportCard({
     <button
       type="button"
       className="account-passport"
-      aria-label={`Show details for ${name}`}
+      aria-label={reviewingTransfer ? `Show details for ${name}, ${email}. ${account.requiresSignIn ? "Provider sign-in required" : "Password included"}` : `Show details for ${name}`}
+      title={reviewingTransfer ? email : undefined}
       aria-current={active ? "true" : undefined}
       onClick={onOpen}
     >
@@ -1741,6 +1813,9 @@ function AccountPassportCard({
         <span className="account-passport-identity">
           <strong>{name}</strong>
           {account.displayName && <span>{email}</span>}
+          {reviewingTransfer && (
+            <small>{account.requiresSignIn ? "Needs sign-in" : "Password included"}</small>
+          )}
         </span>
       </span>
       <span className="account-passport-check" aria-hidden="true">
@@ -1844,6 +1919,15 @@ export default function App() {
   const [activeId, setActiveId] = useState<string>();
   const [scrollAccount, setScrollAccount] = useState<{ id: string }>();
   const detailPane = useRef<HTMLElement>(null);
+  const accountPassports = useRef<HTMLElement>(null);
+  const [reviewSelection, setReviewSelection] = useState(false);
+  useEffect(() => {
+    if (!reviewSelection) return;
+    const section = accountPassports.current;
+    section?.scrollIntoView({ block: "start", inline: "nearest" });
+    section?.focus({ preventScroll: true });
+    setReviewSelection(false);
+  }, [reviewSelection]);
   const [selected, setSelected] = useState<string[]>([]);
   const [unlockSettings, setUnlockSettings] = useState(false);
   const [editor, setEditor] = useState<Account | null>(null);
@@ -1878,6 +1962,32 @@ export default function App() {
   const isMac = document.documentElement.classList.contains("is-mac");
   const directRequest = useDirectImportRequest(isMac && Boolean(status?.unlocked) && !privateView);
   const directRequestId = directRequest?.id;
+  const clientReviewWasVisible = useRef(false);
+  const showRecoveryAfterUnlock = useRef(false);
+  useEffect(() => {
+    if (!status || !isMac) return;
+    if (!status.unlocked) {
+      showRecoveryAfterUnlock.current ||= clientReviewWasVisible.current;
+      clientReviewWasVisible.current = false;
+      return;
+    }
+    if (privateView) return;
+    clientReviewWasVisible.current = Boolean(directRequest?.clientFirst);
+    if (!showRecoveryAfterUnlock.current) return;
+    showRecoveryAfterUnlock.current = false;
+    if (directRequest) return;
+    toast.info("Transfer interrupted", {
+      id: "connect-unlock-recovery",
+      description: "Try again to start a fresh review here in MailPort.",
+      duration: Infinity,
+      closeButton: true,
+      action: {
+        label: "Try again",
+        onClick: () => void retryInterruptedTransfer(),
+      },
+    });
+  }, [status?.unlocked, isMac, privateView, directRequest?.id]);
+
   const directAllowed = useRef(false);
   directAllowed.current = Boolean(status?.unlocked) && !privateView;
   const [discovery, setDiscovery] = useState<"verified" | "manual" | "unavailable" | "installed" | "untrusted" | null>(null);
@@ -1920,9 +2030,14 @@ export default function App() {
         })
         .finally(() => { checking = false; });
     };
-    check();
+    // Let the transfer state paint before showing a fast automatic receipt.
+    const firstCheck = window.setTimeout(check, directReceipt.automatic ? 450 : 0);
     const timer = window.setInterval(check, 1000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => {
+      active = false;
+      window.clearTimeout(firstCheck);
+      window.clearInterval(timer);
+    };
   }, [directReceipt]);
   useEffect(() => {
     if (!directReceipt || !directStatus || directStatus.state === "waiting") return;
@@ -1941,6 +2056,7 @@ export default function App() {
     if (directStatus.state === "complete") {
       toast.success("Import complete", {
         ...options,
+        icon: <CheckCircle className="transfer-success-icon" size={19} aria-hidden="true" />,
         description: `Mailspring saved ${directStatus.saved} ${directStatus.saved === 1 ? "account" : "accounts"}.`,
       });
     } else if (directStatus.state === "attention") {
@@ -1949,15 +2065,22 @@ export default function App() {
         description: "Check the transfer panel for the import result.",
       });
     } else {
-      toast.warning("Import status unavailable", {
+      toast.warning("Import status unknown", {
         ...options,
-        description: "Check Mailspring to see whether the accounts were saved.",
+        description: "Check Mailspring before trying again. Accounts may have been saved.",
       });
     }
   }, [directReceipt, directStatus]);
   useEffect(() => {
     if (!directRequestId) return;
+    toast.dismiss("connect-unlock-recovery");
     setDirectCancelled(false);
+    if (directRequest?.clientFirst) {
+      setSelected([]);
+      setActiveProfileId(undefined);
+      setUnlockSettings(false);
+      requestAnimationFrame(() => document.getElementById("direct-transfer-heading")?.focus());
+    }
     if (directReceipt) {
       toast.dismiss(`direct-import-${directReceipt.id}`);
       void invoke("vault_direct_clear_receipt", { id: directReceipt.id });
@@ -2216,23 +2339,29 @@ export default function App() {
     if (busy) return;
     setPassphraseError(undefined);
     setQuickUnlockMethod(method);
-    void run(() => invoke<void>("vault_quick_unlock", { method })).finally(() =>
-      setQuickUnlockMethod(undefined),
-    );
+    const name = method === "touchId" ? "Touch ID" : "1Password";
+    void run(
+      () => invoke<void>("vault_quick_unlock", { method }),
+      (message) => toast.error(`${name} couldn’t unlock MailPort`, {
+        description: displayError(message),
+      }),
+    ).finally(() => setQuickUnlockMethod(undefined));
   };
   const configureQuickUnlock = (
     method: QuickMethod,
     enabled: boolean,
     reference?: string,
-  ) =>
-    run(() =>
-      invoke<void>("vault_configure_quick_unlock", {
-        method,
-        enabled,
-        reference,
-      }),
-    );
+  ) => {
+    const name = method === "touchId" ? "Touch ID" : "1Password unlock";
+    return run(async () => {
+      await invoke<void>("vault_configure_quick_unlock", { method, enabled, reference });
+      toast.success(`${name} ${enabled ? "turned on" : "turned off"}`);
+    }, (message) => toast.error(`Couldn’t turn ${enabled ? "on" : "off"} ${name}`, {
+      description: displayError(message),
+    }));
+  };
   const lock = () => {
+    showRecoveryAfterUnlock.current ||= Boolean(directRequest?.clientFirst);
     setEditor(null);
     setTransfer(null);
     setSelected([]);
@@ -2355,6 +2484,35 @@ export default function App() {
     setActiveId(account.id);
     detailPane.current?.scrollTo({ top: 0, behavior: "auto" });
   };
+
+  async function retryInterruptedTransfer() {
+    if (!directAllowed.current || linking || busy) return;
+    const id = "connect-unlock-recovery";
+    setLinking(true);
+    toast.loading("Requesting a fresh transfer…", { id });
+    try {
+      await invoke("vault_link_mailspring", { mode: "verified" });
+      toast.dismiss(id);
+    } catch (error) {
+      if (!directAllowed.current) return;
+      toast.error("Couldn’t restart the transfer", {
+        id,
+        description: typeof error === "string" ? displayError(error) : "Start a fresh request in Mailspring.",
+        duration: Infinity,
+        closeButton: true,
+        action: {
+          label: "Open Mailspring",
+          onClick: () => void invoke("vault_open_mailspring", { id: null }).catch(() =>
+            toast.info("Open Mailspring MailPort Preview", {
+              description: "Choose Add Account, then Continue with MailPort.",
+            }),
+          ),
+        },
+      });
+    } finally {
+      setLinking(false);
+    }
+  }
 
   async function linkMailspring(mode: "verified" | "manual") {
     if (linking || busy || privateView || !status?.unlocked) return;
@@ -2572,21 +2730,23 @@ export default function App() {
           />
           MailPort Vault
         </span>
-        <button
-          type="button"
-          className="privacy-toggle action-reveal"
-          aria-label="Privacy mode"
-          aria-pressed={privateView}
-          onClick={() => setPrivateView((hidden) => !hidden)}
-        >
-          <span className="privacy-toggle-icon" aria-hidden="true">
-            {privateView ? <EyeOff size={16} /> : <Eye size={16} />}
-          </span>
-          <ActionLabel>
-            {privateView ? <Eye size={16} /> : <EyeOff size={16} />}
-            {privateView ? "Unmask" : "Mask"}
-          </ActionLabel>
-        </button>
+        {status?.unlocked && (
+          <button
+            type="button"
+            className="privacy-toggle action-reveal"
+            aria-label="Privacy mode"
+            aria-pressed={privateView}
+            onClick={() => setPrivateView((hidden) => !hidden)}
+          >
+            <span className="privacy-toggle-icon" aria-hidden="true">
+              {privateView ? <EyeOff size={16} /> : <Eye size={16} />}
+            </span>
+            <ActionLabel>
+              {privateView ? <Eye size={16} /> : <EyeOff size={16} />}
+              {privateView ? "Unmask" : "Mask"}
+            </ActionLabel>
+          </button>
+        )}
       </header>
       <main
         id="main-content"
@@ -2631,6 +2791,11 @@ export default function App() {
                     <PasswordFields
                       creating={!status.exists}
                       issue={passphraseError}
+                      busy={busy}
+                      touchId={isMac && status.exists && status.touchIdEnabled ? {
+                        pending: quickUnlockMethod === "touchId",
+                        unlock: () => quickUnlock("touchId"),
+                      } : undefined}
                       onInput={(field) => {
                         if (passphraseError?.field === field || field === "password") {
                           setPassphraseError(undefined);
@@ -2672,38 +2837,16 @@ export default function App() {
                 </button>
               </fieldset>
             </form>
-            {isMac &&
-              status.exists &&
-              (status.touchIdEnabled || status.onePasswordEnabled) && (
-                <div className="quick-unlock-actions">
-                  {status.touchIdEnabled && (
-                    <button
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => quickUnlock("touchId")}
-                    >
-                      {quickUnlockMethod === "touchId" ? (
-                        <LoadingLabel>Opening vault…</LoadingLabel>
-                      ) : (
-                        "Unlock with Touch ID"
-                      )}
-                    </button>
-                  )}
-                  {status.onePasswordEnabled && (
-                    <button
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => quickUnlock("onePassword")}
-                    >
-                      {quickUnlockMethod === "onePassword" ? (
-                        <LoadingLabel>Opening vault…</LoadingLabel>
-                      ) : (
-                        "Unlock with 1Password"
-                      )}
-                    </button>
-                  )}
-                </div>
-              )}
+            {isMac && status.exists && status.onePasswordEnabled && (
+              <div className="quick-unlock-actions">
+                <button className="secondary" disabled={busy}
+                  onClick={() => quickUnlock("onePassword")}>
+                  {quickUnlockMethod === "onePassword" ? (
+                    <LoadingLabel>Opening vault…</LoadingLabel>
+                  ) : "Unlock with 1Password"}
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <>
@@ -3176,96 +3319,105 @@ export default function App() {
                       <span>Hide profile pictures</span>
                     </label>
                   </div>
-                  <CacheSettings />
-                  <div className="detail-section">
-                    <h3>Touch ID</h3>
-                    <p>
-                      {status.touchIdEnabled
-                        ? "On for this Mac."
-                        : status.touchIdAvailable
-                          ? "Store your passphrase in this Mac’s Keychain, protected by Touch ID."
-                          : "Set up Touch ID in System Settings and reopen MailPort."}
-                    </p>
-                    <button
-                      className="secondary"
-                      disabled={
-                        busy ||
-                        (!status.touchIdAvailable && !status.touchIdEnabled)
-                      }
-                      onClick={() =>
-                        void configureQuickUnlock(
-                          "touchId",
-                          !status.touchIdEnabled,
-                        )
-                      }
-                    >
-                      {status.touchIdEnabled
-                        ? "Turn off Touch ID"
-                        : "Turn on Touch ID"}
-                    </button>
-                  </div>
-                  <div className="detail-section">
-                    <h3>1Password</h3>
-                    {status.onePasswordEnabled ? (
-                      <>
-                        <p>Connected to a password field in 1Password.</p>
+                  <SecurityCenter />
+                  {isMac ? (
+                    <>
+                      <div className="detail-section">
+                        <h3>Touch ID</h3>
+                        <p>
+                          {status.touchIdEnabled
+                            ? "On for this Mac."
+                            : status.touchIdAvailable
+                              ? "Store your passphrase in this Mac’s Keychain, protected by Touch ID."
+                              : "Set up Touch ID in System Settings and reopen MailPort."}
+                        </p>
                         <button
                           className="secondary"
-                          disabled={busy}
+                          disabled={
+                            busy ||
+                            (!status.touchIdAvailable && !status.touchIdEnabled)
+                          }
                           onClick={() =>
-                            void configureQuickUnlock("onePassword", false)
+                            void configureQuickUnlock(
+                              "touchId",
+                              !status.touchIdEnabled,
+                            )
                           }
                         >
-                          Disconnect 1Password
+                          {status.touchIdEnabled
+                            ? "Turn off Touch ID"
+                            : "Turn on Touch ID"}
                         </button>
-                      </>
-                    ) : (
-                      <>
-                        <p>
-                          {status.onePasswordAvailable
-                            ? "Enable the CLI integration in 1Password. Copy the secret reference for the field that holds your master passphrase."
-                            : "Install the 1Password CLI and turn on its desktop integration."}
-                        </p>
-                        {status.onePasswordAvailable && (
-                          <form
-                            onSubmit={(event) => {
-                              event.preventDefault();
-                              const reference = String(
-                                new FormData(event.currentTarget).get(
-                                  "reference",
-                                ) ?? "",
-                              ).trim();
-                              void configureQuickUnlock(
-                                "onePassword",
-                                true,
-                                reference,
-                              );
-                            }}
-                          >
-                            <Field label="Secret reference">
-                              <input
-                                name="reference"
-                                type={privateView ? "password" : "text"}
-                                placeholder="op://Vault/Item/password"
-                                autoComplete="off"
-                                spellCheck={false}
-                                required
-                                maxLength={512}
-                                disabled={busy}
-                              />
-                            </Field>
+                      </div>
+                      <div className="detail-section">
+                        <h3>1Password</h3>
+                        {status.onePasswordEnabled ? (
+                          <>
+                            <p>Connected to a password field in 1Password.</p>
                             <button
                               className="secondary"
                               disabled={busy}
-                              type="submit"
+                              onClick={() =>
+                                void configureQuickUnlock("onePassword", false)
+                              }
                             >
-                              Connect 1Password
+                              Disconnect 1Password
                             </button>
-                          </form>
+                          </>
+                        ) : (
+                          <>
+                            <p>
+                              {status.onePasswordAvailable
+                                ? "Enable the CLI integration in 1Password. Copy the secret reference for the field that holds your master passphrase."
+                                : "Install the 1Password CLI and turn on its desktop integration."}
+                            </p>
+                            {status.onePasswordAvailable && (
+                              <form
+                                onSubmit={(event) => {
+                                  event.preventDefault();
+                                  const reference = String(
+                                    new FormData(event.currentTarget).get(
+                                      "reference",
+                                    ) ?? "",
+                                  ).trim();
+                                  void configureQuickUnlock(
+                                    "onePassword",
+                                    true,
+                                    reference,
+                                  );
+                                }}
+                              >
+                                <Field label="Secret reference">
+                                  <input
+                                    name="reference"
+                                    type={privateView ? "password" : "text"}
+                                    placeholder="op://Vault/Item/password"
+                                    autoComplete="off"
+                                    spellCheck={false}
+                                    required
+                                    maxLength={512}
+                                    disabled={busy}
+                                  />
+                                </Field>
+                                <button
+                                  className="secondary"
+                                  disabled={busy}
+                                  type="submit"
+                                >
+                                  Connect 1Password
+                                </button>
+                              </form>
+                            )}
+                          </>
                         )}
-                      </>
-                    )}
-                  </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="detail-section">
+                      <h3>Vault unlock</h3>
+                      <p>Use your master passphrase to unlock MailPort on this device.</p>
+                    </div>
+                  )}
                   <details className="detail-section appearance-settings">
                     <summary>Appearance</summary>
                     <div className="appearance-groups">
@@ -3370,20 +3522,21 @@ export default function App() {
                     }}
                     onChooseProfile={(id) => moveAccount(active.id, id)}
                   />
-                  {selectedAccounts.length > 0 && (
-                    <section className="account-passports" aria-labelledby="selected-accounts-heading">
+                  {accountsForSidebar.length > 0 && (
+                    <section ref={accountPassports} className="account-passports" aria-labelledby="selected-accounts-heading" tabIndex={directRequest ? -1 : undefined}>
                       <div className="account-passports-heading">
-                        <h3 id="selected-accounts-heading">Selected accounts</h3>
-                        <span>{selectedAccounts.length}</span>
+                        <h3 id="selected-accounts-heading">{directRequest ? "Accounts to send" : "Selected accounts"}</h3>
+                        <span>{accountsForSidebar.length}</span>
                       </div>
                       <div className="account-passport-strip">
-                        {selectedAccounts.map((account) => (
+                        {accountsForSidebar.map((account) => (
                           <AccountPassportCard
                             key={account.id}
                             account={account}
                             active={account.id === active.id}
                             privateView={privateView}
                             maskPhotos={maskPhotos}
+                            reviewingTransfer={Boolean(directRequest)}
                             onOpen={() => openSelectedAccount(account)}
                           />
                         ))}
@@ -3476,18 +3629,27 @@ export default function App() {
                   <section className="transfer-panel" aria-labelledby="direct-receipt-heading">
                     <div className="transfer-content">
                       <h3 id="direct-receipt-heading" className="direct-status-heading" data-status={directStatus?.state ?? "waiting"}>
-                        {directStatus?.state === "complete" && <CheckCircle size={19} aria-hidden="true" />}
-                        {directStatus?.state === "complete" ? "Import complete" : directStatus?.state === "attention" ? "Accounts need attention" : directStatus?.state === "unavailable" ? "Check Mailspring" : "Waiting for import"}
+                        {directStatus?.state === "complete" && <CheckCircle className="transfer-success-icon" size={19} aria-hidden="true" />}
+                        {directStatus?.state === "complete" ? "Import complete" : directStatus?.state === "attention" ? "Accounts need attention" : directStatus?.state === "unavailable" ? "Status unknown" : directReceipt.automatic ? "Transferring to Mailspring" : "Waiting for import"}
                       </h3>
+                      {directReceipt.automatic && (!directStatus || directStatus.state === "waiting" || directStatus.state === "complete") && (
+                        <div className="direct-transfer-progress">
+                          <progress max={100} value={directStatus?.state === "complete" ? 100 : 50} aria-label="Transfer progress" />
+                          <span aria-hidden="true">{directStatus?.state === "complete" ? "100%" : "50%"}</span>
+                          {directStatus?.state !== "complete" && (
+                            <Spinner />
+                          )}
+                        </div>
+                      )}
                       <div className="direct-import-status" role="status" aria-live="polite">
                         {directStatus?.state === "complete" ? (
                           <p>Mailspring saved {directStatus.saved} {directStatus.saved === 1 ? "account" : "accounts"}. Mail connections have not been checked.</p>
                         ) : directStatus?.state === "attention" ? (
                           <p>{directStatus.saved} saved{directStatus.failed ? `, ${directStatus.failed} failed` : ""}{directStatus.needsSignIn ? `, ${directStatus.needsSignIn} need sign-in` : ""}. Check Mailspring for details.</p>
                         ) : directStatus?.state === "unavailable" ? (
-                          <p>Import status is unavailable. Check Mailspring to see whether the accounts were saved.</p>
+                          <p>Check Mailspring before trying again. Accounts may have been saved.</p>
                         ) : (
-                          <p>{directReceipt.automatic ? `Sending ${directReceipt.count} ${directReceipt.count === 1 ? "account" : "accounts"} to Mailspring…` : `Paste this code in Mailspring to import ${directReceipt.count === 1 ? "your account" : `your ${directReceipt.count} accounts`}.`}</p>
+                          <p>{directReceipt.automatic ? `Waiting for Mailspring to confirm it saved ${directReceipt.count === 1 ? "your account" : `your ${directReceipt.count} accounts`}.` : `Paste this code in Mailspring to import ${directReceipt.count === 1 ? "your account" : `your ${directReceipt.count} accounts`}.`}</p>
                         )}
                       </div>
                       {directStatus?.outcomes && <ul className="direct-outcomes" aria-label="Account import results">
@@ -3557,8 +3719,8 @@ export default function App() {
                 ) : !exportCollapsed && directRequest ? (
                   <section className="transfer-panel" aria-labelledby="direct-transfer-heading">
                     <div className="transfer-content">
-                      <h3 id="direct-transfer-heading">{!directRequest.automatic ? "Manual pairing with Mailspring" : directAccountIds.length ? "Confirm and send" : "Choose accounts"}</h3>
-                      {directRequest.receiverVerified && <small>Receiving app verified by macOS</small>}
+                      <h3 id="direct-transfer-heading" tabIndex={-1}>{!directRequest.automatic ? "Manual pairing with Mailspring" : directAccountIds.length ? "Confirm and send" : "Choose accounts"}</h3>
+                      {directRequest.receiverVerified && <small>Mailspring verified by macOS</small>}
                       {directRequest.accounts.length === 0 ? (
                         <p>Add an account in MailPort to continue.</p>
                       ) : directAccountIds.length === 0 ? (
@@ -3566,10 +3728,18 @@ export default function App() {
                       ) : (
                         <p>{directAccountIds.length} {directAccountIds.length === 1 ? "account" : "accounts"} selected. {directRequest.automatic ? "Approve with Touch ID or your Mac password." : "Paste the request code from Mailspring to continue."}</p>
                       )}
-                      {accountsForSidebar.some((account) => account.requiresSignIn) && (
-                        <small>Accounts using OAuth need a separate sign-in in Mailspring.</small>
+                      {directAccountIds.length > 0 && (
+                        <>
+                          <button type="button" className="secondary" disabled={busy || editing} onClick={() => {
+                            if (!accountPassports.current) openSelectedAccount(accountsForSidebar[0]);
+                            setReviewSelection(true);
+                          }}>Review selected accounts</button>
+                          <small>Mailspring can keep any passwords included in this transfer. Change or revoke them with your email provider to remove that access.</small>
+                          {accountsForSidebar.some((account) => account.requiresSignIn) && (
+                            <small>OAuth accounts need a separate sign-in in Mailspring.</small>
+                          )}
+                        </>
                       )}
-                      <small>Mailspring will store the selected settings and passwords.</small>
                       {!directRequest.automatic && <div className="field">
                         <label htmlFor="direct-request-code">Request code from Mailspring</label>
                         <div className="request-code-input">
@@ -3612,7 +3782,7 @@ export default function App() {
                     </div>
                     <footer className="export-footer transfer-actions action-pair">
                       <button
-                        className="primary action-reveal"
+                        className="primary action-reveal direct-send-action"
                         data-action-expanded=""
                         type="button"
                         disabled={!directAccountIds.length || (!directRequest.automatic && directRequestCode.trim().length !== 19) || busy || editing}
@@ -3620,7 +3790,7 @@ export default function App() {
                         onClick={approveDirectImport}
                       >
                         <Icon name="check" size={16} />
-                        <ActionLabel>{busy ? <LoadingLabel>Preparing…</LoadingLabel> : "Send accounts"}</ActionLabel>
+                        <ActionLabel>{busy ? <LoadingLabel>Preparing…</LoadingLabel> : <><Icon name="check" size={16} />Send accounts</>}</ActionLabel>
                       </button>
                       <button
                         className="icon-button action-reveal action-cancel transfer-cancel"

@@ -1,0 +1,55 @@
+# Mac preview walkthrough
+
+Use this guide with an approved preview pair and its release record. The
+record must specify the Mac versions, Vault archive checksum, version and
+signing team, and the exact Mailspring preview paired with it. Use a disposable
+macOS account and Mailspring profile with test mailboxes only.
+
+## Install
+
+1. Verify the Vault archive using the [release verifier](validation/macos-release.md#verify-an-archive-locally)
+   and the values from the preview record. Stop if verification fails.
+2. Extract Vault into the test account's Applications folder. Use the paired
+   Mailspring build listed in the preview record. If binary redistribution
+   is unavailable, follow the [local Mailspring build guide](../integrations/mailspring/README.md)
+   for the documented pinned checkout and pairing instructions.
+   For a locally provisioned development pair, run
+   `bash scripts/verify-macos-preview-pair.sh "$vault_app" "$mailspring_app"`
+   from the checkout to verify both embedded signing requirements before testing.
+3. Open Vault, create a test vault, and add two test accounts. Keep the
+   test passphrase available for fallback. Touch ID quick unlock requires a
+   build with the applicable Keychain provisioning.
+
+## Run both transfer directions
+
+1. In Mailspring, choose **Add Account → Continue with MailPort**. In Vault,
+   choose the two test accounts, select **Send accounts**, and approve.
+2. Confirm Mailspring shows both accounts and Vault shows the matching
+   receipt. Quit and reopen Mailspring and check the accounts are still there.
+3. Repeat from Vault using **Link email app** in a fresh test profile.
+   Check the reported results in both apps. The same account should not
+   appear twice if you retry in the original profile.
+4. Start another request, cancel it before approval, and check both apps
+   report cancellation. Repeat by locking Vault during review. Reopen Vault
+   and retry. Record where recovery starts and whether the client changed.
+5. For a test account that uses OAuth, verify the client offers its own
+   provider sign-in. Test live mail delivery separately with the
+   [provider acceptance matrix](validation/provider-acceptance.md).
+
+The verified path should work without codes when the preview pair matches.
+If a code prompt appears, record which app opened it and stop that run.
+The manual pairing and encrypted file flows are separate test cases.
+
+## Report and remove
+
+Record Mac and client versions, direction, time to completion, app switches,
+prompts, and the visible outcome. Report unexpected behavior through the
+preview coordinator. Keep addresses, passwords, codes and vault files out
+of reports. Use the [security policy](../SECURITY.md) for private security
+reports.
+
+In the disposable account, turn off Touch ID unlock in Vault if it was
+enabled, then quit both apps. Remove the preview bundles and disposable
+Mailspring profile. Remove the disposable Vault data only after confirming
+it contains test data alone. Removing the app bundle by itself preserves
+its encrypted data.

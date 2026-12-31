@@ -10,7 +10,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const root = fs.realpathSync(process.argv[2]);
 const mode = process.argv[3] || 'success';
-assert.ok(['verified', 'success', 'provider-sign-in', 'write-error', 'crash-before', 'crash-after', 'legacy-orphan', 'credential-conflict', 'credential-race'].includes(mode));
+assert.ok(['verified', 'connect-sdk', 'success', 'provider-sign-in', 'write-error', 'crash-before', 'crash-after', 'legacy-orphan', 'credential-conflict', 'credential-race'].includes(mode));
 const mailspring = createRequire(path.join(root, 'package.json'));
 const { _electron } = mailspring('playwright');
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mailport-ui-test-'));
@@ -334,6 +334,7 @@ async function verifiedImport(page) {
     const header = Buffer.alloc(4);
     header.writeUInt32BE(Buffer.byteLength(sealed.package));
     socket.write(Buffer.concat([header, Buffer.from(sealed.packageCode), Buffer.from(sealed.package)]));
+    await page.getByRole('progressbar', { name: 'Receiving from MailPort' }).waitFor({ timeout: 8000 });
     assert.deepEqual(JSON.parse(await frame()), {
       saved: 1, needsSignIn: 1, failed: 0, outcomes: ['needs-sign-in', 'saved'],
     });
@@ -344,6 +345,54 @@ async function verifiedImport(page) {
   } finally {
     socket.destroy();
   }
+}
+
+// Exercise the SDK-backed renderer and durable adapter using a synthetic
+// IPC response in the isolated development profile.
+async function connectSdkImport(page) {
+  const onboardingFile = path.join(root, 'app/internal_packages/onboarding/lib/onboarding-store.ts');
+  const sender = path.resolve(__dirname, '../../target/debug/examples/compatibility');
+  const accounts = [oauth, sample];
+  await app.evaluate(({ app: electron }, { sender, accounts, profile }) => {
+    if (electron.isPackaged || electron.getPath('userData') !== profile) throw new Error('Expected isolated test profile');
+    const contents = global.application.windowManager.get('onboarding').browserWindow.webContents;
+    const run = process.getBuiltinModule('node:child_process').execFileSync;
+    let deliveryTime;
+    contents.ipc.handle('mailport-connect-v1', (_event, requestFile) => {
+      const sealed = JSON.parse(run(sender, ['seal-transfer'], {
+        input: JSON.stringify({ requestFile, accounts, ids: accounts.map(a => a.id) }), encoding: 'utf8',
+      }));
+      deliveryTime = performance.now();
+      return { serialized: sealed.package, code: sealed.packageCode };
+    });
+    contents.ipc.handle('mailport-connect-v1-status', (_event, receipt) => {
+      global.mailPortSdkReceiptDelay = performance.now() - deliveryTime;
+      global.mailPortSdkTestReceipt = receipt;
+    });
+    contents.ipc.handle('mailport-connect-v1-close', () => {});
+  }, { sender, accounts, profile });
+  await page.evaluate(file => window.require(file).default._onMoveToPreviousPage(), onboardingFile);
+  await page.getByRole('heading', { name: 'Connect an email account' }).waitFor();
+  await page.locator('.mailport-import').waitFor({ state: 'detached' });
+  await page.evaluate(file => window.require(file).default.startMailPortConnect(), onboardingFile);
+  const receiving = page.getByRole('progressbar', { name: 'Receiving from MailPort' });
+  await receiving.waitFor({ timeout: 8000 });
+  assert.equal(await receiving.getAttribute('value'), '50');
+  try {
+    await page.getByRole('region', { name: 'Sign in separately' }).getByRole('button', { name: 'Sign in with Google' }).waitFor({ timeout: 8000 });
+  } catch {
+    const status = await page.locator('.mailport-import-status').allTextContents();
+    throw new Error(`SDK-backed import did not show sign-in. Status: ${JSON.stringify(status)}. Renderer errors: ${JSON.stringify(rendererErrors)}`);
+  }
+  assert.deepEqual(await app.evaluate(() => global.mailPortSdkTestReceipt), {
+    saved: 1, needsSignIn: 1, failed: 0, outcomes: ['needs-sign-in', 'saved'],
+  });
+  assert.ok(await app.evaluate(() => global.mailPortSdkReceiptDelay >= 650),
+    'Keep the sender waiting for the receipt while receiving progress is visible');
+  await receiving.waitFor({ state: 'detached' });
+  assert.equal(await page.getByRole('progressbar', { name: 'Import progress' }).getAttribute('value'), '100');
+  await assertSaved([sample]);
+  console.log('Connect SDK integration passed with the synthetic native bridge.');
 }
 
 async function main() {
@@ -362,6 +411,7 @@ async function main() {
 
   const page = await importPage();
   if (mode === 'verified') return verifiedImport(page);
+  if (mode === 'connect-sdk') return connectSdkImport(page);
   const selected = mode === 'provider-sign-in' ? [oauth, sample] : mode === 'success' ? [sample, another] : [sample];
   await prepare(page, selected);
   const before = fs.readFileSync(configPath, 'utf8');
@@ -427,6 +477,7 @@ async function main() {
       if (mode === 'provider-sign-in') {
         const signIns = page.getByRole('region', { name: 'Sign in separately' });
         await signIns.getByText(oauth.email).waitFor();
+        await signIns.getByRole('button', { name: 'Sign in with Google' }).waitFor();
         assert.ok(!(await page.getByRole('status').innerText()).includes('could not be imported'));
         const hasDeferredCredentials = await app.evaluate(async ({ safeStorage }, email) => {
           const credentials = global.application.configPersistenceManager.settings.credentials;
