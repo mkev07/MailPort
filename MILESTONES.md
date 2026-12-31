@@ -363,6 +363,10 @@ recipient storage. A model review cannot replace an independent security audit.
     [macOS recovery job](https://github.com/mkev07/MailPort/actions/runs/53036769334/job/164226222694)
     compiled the native verifier and checked its macOS 13.5 deployment target.
     Runtime acceptance on that OS version remains open.
+  - All 17 checks passed on `eb9894c`. The [hosted release evidence](https://github.com/mkev07/MailPort/actions/runs/53051380582)
+    matched the local Rust runtime inventories byte for byte for all three
+    targets. The SDK file list, tarball digest and lockfile digests also
+    matched. Final signed distribution inventory reconciliation remains open.
   - On `f3d3dca`, the [hosted Linux job](https://github.com/mkev07/MailPort/actions/runs/52987216022/job/164080109210)
     observed the AppImage open a visible Vault window from a live FUSE mount
     and initialize an isolated profile. The Debian and AppImage launch
