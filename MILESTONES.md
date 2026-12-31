@@ -124,7 +124,17 @@ the compact chooser review, remain open. See the [interaction spec](docs/connect
 - [ ] **04C · Terra · Client · After 04B + 04A** — Add **Continue with MailPort** to onboarding and Add Account. Use the verified request path on supported builds. Offer install guidance and clearly separate manual options. Cancelling returns to the previous client screen.
 - [ ] **04D · Terra · VaultUI · After 04B + 04A** — Build the Vault-owned chooser using existing profiles and passport cards. Show verified identity, count, actual selected accounts, password retention, OAuth exceptions and one approval action. Test none, one, mixed and 100 accounts, long addresses, keyboard and reduced motion.
 - [ ] **04E · Lead · Consent · After 04C + 04D** — Enforce the displayed selection in Rust, revalidate after macOS authentication, and invalidate stale approvals. A missing biometric uses only an approved OS fallback. A changed or locked session requires fresh review.
+  - A desktop Rust test now exercises the production approval guard. An
+    unchanged selection can proceed. Declining approval, changing a selected
+    credential, or locking and reopening Vault during approval prevents release. Live
+    authentication and changed-peer transport coverage remain open.
 - [ ] **04F · Terra · Results · After 04E** — Reconcile ordered per-account results, preserve successes on retry and restore focus. Show **Saved**, **Needs sign-in**, **Failed** or **Status unknown**. Reserve **Connected** for explicit server evidence. Never claim delivery from a save.
+  - Verified Connect receipts now retain ordered per-account uncertainty
+    alongside confirmed saves and sign-in results. The synthetic Mailspring
+    test sends one saved and one unknown outcome through its mocked native
+    bridge. Vault's Rust receipt tests accepted the mixed result, rejected
+    inconsistent counts, and retained legacy receipt support. Both preview
+    apps need a fresh signed build before native acceptance.
 - [ ] **04G · Lead + owner · MacProof · After 04F** — Run the complete two-direction acceptance matrix in the guide. Record time, app switches, code prompts, errors and recovery. A new tester must be able to finish the verified path without verbal guidance.
 
 ## 05 Public demo and feedback
@@ -327,6 +337,13 @@ recipient storage. A model review cannot replace an independent security audit.
     clear-history keyboard focus fix. The final macOS Rust core rerun
     passed seven tests and the Rust/Node interoperability suite after
     earlier cancellations caused by hosted ARM64 runner capacity.
+  - On `f3d3dca`, the [hosted Linux job](https://github.com/mkev07/MailPort/actions/runs/52987216022/job/164080109210)
+    observed the AppImage open a visible Vault window from a live FUSE mount
+    and initialize an isolated profile. The Debian and AppImage launch
+    checks passed. The [hosted Windows job](https://github.com/mkev07/MailPort/actions/runs/52987230375/job/164060631325)
+    installed the NSIS preview and observed an application window before
+    uploading the installer. These cover hosted startup. Desktop interaction,
+    native Connect and final distribution checks for those platforms remain open.
 - [ ] **10C · Lead · Assurance · After 10A + 10B + 09D** — Freeze the review revision and scope. Assemble threat model, design decisions, compatibility fixtures, consent and recovery tests, native IPC, webview permissions, storage, updater and client evidence. Resolve internal blockers and list known limitations.
 - [ ] **10D · Independent reviewer + lead · Audit · After 10C + 11B** — Arrange an external review with owner approval. Include the release and update path, both clients and relevant platform boundaries. Record scope, findings, affected builds, fixes, independent retest and remaining risks. Hold general release for unresolved critical or high risks.
 - [ ] **10E · Lead + owner · Assurance · After 10D** — Publish an approved redacted report and remediation summary, verify the reporting channel, and rehearse a compromised-release response. Consider a bounty only with funded triage and a clear scope.

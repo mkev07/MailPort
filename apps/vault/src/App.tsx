@@ -1953,7 +1953,8 @@ export default function App() {
     saved: number;
     needsSignIn: number;
     failed: number;
-    outcomes?: ("saved" | "needs-sign-in" | "failed")[];
+    unknown: number;
+    outcomes?: ("saved" | "needs-sign-in" | "failed" | "unknown")[];
   } | null>(null);
   const notifiedDirectStatus = useRef("");
   const [linking, setLinking] = useState(false);
@@ -2023,10 +2024,10 @@ export default function App() {
       checking = true;
       void invoke<typeof directStatus>("vault_direct_import_status", { id: directReceipt.id })
         .then((status) => {
-          if (active) setDirectStatus(status ?? { state: "unavailable", saved: 0, needsSignIn: 0, failed: 0 });
+          if (active) setDirectStatus(status ?? { state: "unavailable", saved: 0, needsSignIn: 0, failed: 0, unknown: 0 });
         })
         .catch(() => {
-          if (active) setDirectStatus({ state: "unavailable", saved: 0, needsSignIn: 0, failed: 0 });
+          if (active) setDirectStatus({ state: "unavailable", saved: 0, needsSignIn: 0, failed: 0, unknown: 0 });
         })
         .finally(() => { checking = false; });
     };
@@ -2041,7 +2042,7 @@ export default function App() {
   }, [directReceipt]);
   useEffect(() => {
     if (!directReceipt || !directStatus || directStatus.state === "waiting") return;
-    const key = `${directReceipt.id}:${directStatus.state}:${directStatus.saved}:${directStatus.needsSignIn}:${directStatus.failed}`;
+    const key = `${directReceipt.id}:${directStatus.state}:${directStatus.saved}:${directStatus.needsSignIn}:${directStatus.failed}:${directStatus.unknown}`;
     if (notifiedDirectStatus.current === key) return;
     notifiedDirectStatus.current = key;
     const options = {
@@ -3645,7 +3646,7 @@ export default function App() {
                         {directStatus?.state === "complete" ? (
                           <p>Mailspring saved {directStatus.saved} {directStatus.saved === 1 ? "account" : "accounts"}. Mail connections have not been checked.</p>
                         ) : directStatus?.state === "attention" ? (
-                          <p>{directStatus.saved} saved{directStatus.failed ? `, ${directStatus.failed} failed` : ""}{directStatus.needsSignIn ? `, ${directStatus.needsSignIn} need sign-in` : ""}. Check Mailspring for details.</p>
+                          <p>{directStatus.saved} saved{directStatus.failed ? `, ${directStatus.failed} failed` : ""}{directStatus.needsSignIn ? `, ${directStatus.needsSignIn} need sign-in` : ""}{directStatus.unknown ? `, ${directStatus.unknown} status unknown` : ""}. Check Mailspring for details.</p>
                         ) : directStatus?.state === "unavailable" ? (
                           <p>Check Mailspring before trying again. Accounts may have been saved.</p>
                         ) : (
@@ -3655,7 +3656,7 @@ export default function App() {
                       {directStatus?.outcomes && <ul className="direct-outcomes" aria-label="Account import results">
                         {directReceipt.accounts.map((account, index) => {
                           const outcome = directStatus.outcomes?.[index];
-                          return outcome ? <li key={account.id}><span>{displayPrivate(account.email)}</span><strong>{outcome === "saved" ? "Saved" : outcome === "needs-sign-in" ? "Needs sign-in" : "Failed"}</strong></li> : null;
+                          return outcome ? <li key={account.id}><span>{displayPrivate(account.email)}</span><strong>{outcome === "saved" ? "Saved" : outcome === "needs-sign-in" ? "Needs sign-in" : outcome === "unknown" ? "Status unknown" : "Failed"}</strong></li> : null;
                         })}
                       </ul>}
                       {!directReceipt.automatic && <><span className="transfer-code-label">Transfer code</span>

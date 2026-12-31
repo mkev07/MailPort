@@ -515,10 +515,10 @@ index 0000000..262d2a8
 +}
 diff --git a/app/internal_packages/onboarding/lib/page-mailport-import.tsx b/app/internal_packages/onboarding/lib/page-mailport-import.tsx
 new file mode 100644
-index 0000000..e851472
+index 0000000..ea5d553
 --- /dev/null
 +++ b/app/internal_packages/onboarding/lib/page-mailport-import.tsx
-@@ -0,0 +1,534 @@
+@@ -0,0 +1,533 @@
 +import React from 'react';
 +import fs from 'fs';
 +import net from 'net';
@@ -748,7 +748,6 @@ index 0000000..e851472
 +            return {
 +              status: 'package', serialized: payload.serialized, code: payload.code,
 +              report: async outcomes => {
-+                if (outcomes.includes('unknown')) throw new Error('Local write unconfirmed');
 +                await finishReceiving();
 +                await ipcRenderer.invoke('mailport-connect-v1-status', {
 +                  saved: outcomes.filter(value => value === 'saved').length,
@@ -1398,10 +1397,10 @@ index 5af85e1..ad3dcdf 100644
      this.config.onDidChange('identity.id', this.updateFeedURL);
 diff --git a/app/src/browser/mailport-verified.ts b/app/src/browser/mailport-verified.ts
 new file mode 100644
-index 0000000..b4f2c98
+index 0000000..115b945
 --- /dev/null
 +++ b/app/src/browser/mailport-verified.ts
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,248 @@
 +// The packaged preview owns the authenticated socket in the main process.
 +// Only the onboarding window can exchange a request and ciphertext on it.
 +import { app, BrowserWindow, ipcMain, IpcMainInvokeEvent, WebContents } from 'electron';
@@ -1479,7 +1478,7 @@ index 0000000..b4f2c98
 +    if (!verifyVault(socket)) return socket.destroy();
 +    if (command === 'mailport-show-v1\n') {
 +      app.focus({ steal: true });
-+      const win = require('electron').BrowserWindow.getAllWindows().find(w => w.isVisible());
++      const win = BrowserWindow.getAllWindows().find(w => w.isVisible());
 +      if (win) { win.restore(); win.focus(); }
 +      socket.end('ready\n');
 +      return;
@@ -1612,9 +1611,6 @@ index 0000000..b4f2c98
 +        close();
 +        cleanup();
 +        if (error instanceof TransferCancelled) {
-+          const window = BrowserWindow.fromWebContents(contents);
-+          window?.show();
-+          window?.focus();
 +          return { cancelled: true };
 +        }
 +        return { interrupted: true };
@@ -1651,9 +1647,5 @@ index 0000000..b4f2c98
 +    }
 +    writeFrame(session.socket, JSON.stringify(result));
 +    if (!result.failed) session.socket.end();
-+    app.focus({ steal: true });
-+    const window = BrowserWindow.fromWebContents(contents);
-+    window?.show();
-+    window?.focus();
 +  });
 +}

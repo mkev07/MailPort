@@ -954,32 +954,43 @@ pub(crate) async fn approve_direct_accounts(
 ) -> Result<String> {
     blocking(move || {
         let state = app.state::<VaultState>();
-        let snapshot = |accounts: &[Account]| {
-            serde_json::to_vec(accounts)
-                .map(Zeroizing::new)
-                .map_err(|_| "Could not verify the selected accounts.".to_owned())
-        };
-        let (generation, reviewed) = with_session(&app, |session, _| {
-            let selected = mailport_core::select_accounts(&session.accounts, &ids)?;
-            Ok((
-                state.lock_generation.load(Ordering::Relaxed),
-                snapshot(&selected)?,
-            ))
-        })?;
-        quick_unlock::approve_transfer()?;
-        with_session(&app, |session, _| {
-            state.check_lock_generation(generation)?;
-            let selected = mailport_core::select_accounts(&session.accounts, &ids)?;
-            if *reviewed != *snapshot(&selected)? {
-                return Err(
-                    "The selected accounts changed during approval. Review them and try again."
-                        .into(),
-                );
-            }
-            request.seal(&selected).map_err(str::to_owned)
+        with_approved_accounts(&state, &ids, quick_unlock::approve_transfer, |selected| {
+            request.seal(selected).map_err(str::to_owned)
         })
     })
     .await
+}
+
+#[cfg(target_os = "macos")]
+fn with_approved_accounts<T>(
+    state: &VaultState,
+    ids: &[String],
+    approve: impl FnOnce() -> Result<()>,
+    release: impl FnOnce(&[Account]) -> Result<T>,
+) -> Result<T> {
+    let snapshot = |accounts: &[Account]| {
+        serde_json::to_vec(accounts)
+            .map(Zeroizing::new)
+            .map_err(|_| "Could not verify the selected accounts.".to_owned())
+    };
+    let (generation, reviewed) = with_vault_session(state, |session, _| {
+        let selected = mailport_core::select_accounts(&session.accounts, ids)?;
+        Ok((
+            state.lock_generation.load(Ordering::Relaxed),
+            snapshot(&selected)?,
+        ))
+    })?;
+    approve()?;
+    with_vault_session(state, |session, _| {
+        state.check_lock_generation(generation)?;
+        let selected = mailport_core::select_accounts(&session.accounts, ids)?;
+        if *reviewed != *snapshot(&selected)? {
+            return Err(
+                "The selected accounts changed during approval. Review them and try again.".into(),
+            );
+        }
+        release(&selected)
+    })
 }
 
 pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -1019,6 +1030,84 @@ pub fn vault_touch(app: AppHandle) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn direct_approval_releases_only_the_unchanged_unlocked_selection() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../docs/vectors/v1.json")).unwrap();
+        let accounts: Vec<Account> = serde_json::from_value(fixture["accounts"].clone()).unwrap();
+        let ids = vec![accounts[0].id.clone()];
+        let session = || Session {
+            accounts: accounts.clone(),
+            profiles: Profiles::default(),
+            password: Zeroizing::new("synthetic approval fixture".into()),
+            touched: Instant::now(),
+            paused_remaining: None,
+        };
+        let state = VaultState {
+            path: PathBuf::new(),
+            session: Mutex::new(Some(session())),
+            quick_preferences: Mutex::new(quick_unlock::Preferences::default()),
+            quick_operation: Mutex::new(()),
+            touch_id_available: false,
+            lock_generation: AtomicU64::new(0),
+        };
+        let release = |selected: &[Account]| {
+            Ok(selected
+                .iter()
+                .map(|account| account.id.clone())
+                .collect::<Vec<_>>())
+        };
+        assert_eq!(
+            with_approved_accounts(&state, &ids, || Ok(()), release).unwrap(),
+            ids
+        );
+
+        let no_release = |_: &[Account]| -> Result<()> {
+            panic!("Invalidated approval must not release accounts");
+        };
+        let declined = with_approved_accounts(
+            &state,
+            &ids,
+            || Err("Approval cancelled.".into()),
+            no_release,
+        );
+        assert_eq!(declined, Err("Approval cancelled.".into()));
+
+        let changed = with_approved_accounts(
+            &state,
+            &ids,
+            || {
+                with_vault_session(&state, |session, _| {
+                    session.accounts[0].outgoing.auth = Auth::Password {
+                        password: "changed synthetic password".into(),
+                    };
+                    Ok(())
+                })
+            },
+            no_release,
+        );
+        assert_eq!(
+            changed,
+            Err("The selected accounts changed during approval. Review them and try again.".into())
+        );
+
+        let locked = with_approved_accounts(
+            &state,
+            &ids,
+            || {
+                state.lock()?;
+                *state.session.lock().unwrap() = Some(session());
+                Ok(())
+            },
+            no_release,
+        );
+        assert_eq!(
+            locked,
+            Err("The vault was locked during this operation. Try again.".into())
+        );
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

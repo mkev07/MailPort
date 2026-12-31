@@ -65,6 +65,7 @@ enum Outcome {
     Saved,
     NeedsSignIn,
     Failed,
+    Unknown,
 }
 
 #[derive(Clone, Serialize)]
@@ -74,6 +75,7 @@ pub struct ImportStatus {
     saved: usize,
     needs_sign_in: usize,
     failed: usize,
+    unknown: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     outcomes: Option<Vec<Outcome>>,
 }
@@ -90,11 +92,9 @@ struct ReceiverResult {
 impl ImportStatus {
     fn apply_receipt(&mut self, next: Self) -> io::Result<()> {
         if let (Some(previous), Some(incoming)) = (&self.outcomes, &next.outcomes) {
-            if previous
-                .iter()
-                .zip(incoming)
-                .any(|(before, after)| *before != Outcome::Failed && before != after)
-            {
+            if previous.iter().zip(incoming).any(|(before, after)| {
+                matches!(before, Outcome::Saved | Outcome::NeedsSignIn) && before != after
+            }) {
                 return Err(io::Error::other(
                     "Previously confirmed import result changed",
                 ));
@@ -107,10 +107,17 @@ impl ImportStatus {
 
 impl ReceiverResult {
     fn status(self, total: usize) -> io::Result<ImportStatus> {
+        let unknown = self.outcomes.as_ref().map_or(0, |items| {
+            items
+                .iter()
+                .filter(|&&item| item == Outcome::Unknown)
+                .count()
+        });
         if self
             .saved
             .checked_add(self.needs_sign_in)
             .and_then(|n| n.checked_add(self.failed))
+            .and_then(|n| n.checked_add(unknown))
             != Some(total)
         {
             return Err(io::Error::other("Invalid result count"));
@@ -129,7 +136,7 @@ impl ReceiverResult {
         }
         Ok(ImportStatus {
             outcomes: self.outcomes,
-            state: if self.failed > 0 || self.needs_sign_in > 0 {
+            state: if self.failed > 0 || self.needs_sign_in > 0 || unknown > 0 {
                 "attention"
             } else {
                 "complete"
@@ -137,6 +144,7 @@ impl ReceiverResult {
             saved: self.saved,
             needs_sign_in: self.needs_sign_in,
             failed: self.failed,
+            unknown,
         })
     }
 }
@@ -429,6 +437,7 @@ async fn handle(
                 saved: 0,
                 needs_sign_in: 0,
                 failed: 0,
+                unknown: 0,
             },
         });
         let history_id = uuid::Uuid::new_v4().to_string();
@@ -964,6 +973,30 @@ mod tests {
     }
 
     #[test]
+    fn mixed_receipt_retains_confirmed_and_unknown_results() {
+        let frame = r#"{"saved":1,"needsSignIn":1,"failed":0,"outcomes":["saved","unknown","needs-sign-in"]}"#;
+        let result: ReceiverResult = serde_json::from_str(frame).unwrap();
+        let status = result.status(3).unwrap();
+        assert_eq!(status.state, "attention");
+        assert_eq!(
+            (
+                status.saved,
+                status.needs_sign_in,
+                status.failed,
+                status.unknown
+            ),
+            (1, 1, 0, 1)
+        );
+        assert_eq!(
+            status.outcomes.unwrap(),
+            [Outcome::Saved, Outcome::Unknown, Outcome::NeedsSignIn]
+        );
+        let mismatched = frame.replace(r#""failed":0"#, r#""failed":1"#);
+        let invalid: ReceiverResult = serde_json::from_str(&mismatched).unwrap();
+        assert!(invalid.status(3).is_err());
+    }
+
+    #[test]
     fn ordered_results_must_match_the_totals() {
         let valid: ReceiverResult = serde_json::from_str(
             r#"{"saved":1,"needsSignIn":1,"failed":1,"outcomes":["failed","saved","needs-sign-in"]}"#
@@ -996,6 +1029,7 @@ mod tests {
                 saved: 0,
                 needs_sign_in: 0,
                 failed: 0,
+                unknown: 0,
                 outcomes: None,
             },
         }))
