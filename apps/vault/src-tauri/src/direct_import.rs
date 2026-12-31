@@ -1120,23 +1120,27 @@ mod tests {
             .status(3)
             .unwrap()
         };
-        let mut current = status(vec![Outcome::Saved, Outcome::NeedsSignIn, Outcome::Failed]);
-        assert!(current
-            .apply_receipt(status(vec![
-                Outcome::Failed,
-                Outcome::NeedsSignIn,
-                Outcome::Saved
-            ]))
-            .is_err());
-        assert_eq!(current.outcomes.as_ref().unwrap()[0], Outcome::Saved);
-        current
-            .apply_receipt(status(vec![
-                Outcome::Saved,
-                Outcome::NeedsSignIn,
-                Outcome::Saved,
-            ]))
-            .unwrap();
-        assert_eq!(current.saved, 2);
+        for unresolved in [Outcome::Failed, Outcome::Unknown] {
+            let original = vec![Outcome::Saved, Outcome::NeedsSignIn, unresolved];
+            let mut current = status(original.clone());
+            assert!(current
+                .apply_receipt(status(vec![
+                    Outcome::Unknown,
+                    Outcome::NeedsSignIn,
+                    Outcome::Saved,
+                ]))
+                .is_err());
+            assert_eq!(current.outcomes.as_ref().unwrap(), &original);
+            current
+                .apply_receipt(status(vec![
+                    Outcome::Saved,
+                    Outcome::NeedsSignIn,
+                    Outcome::Saved,
+                ]))
+                .unwrap();
+            assert_eq!(current.saved, 2);
+            assert_eq!(current.unknown, 0);
+        }
     }
 
     #[tokio::test]
