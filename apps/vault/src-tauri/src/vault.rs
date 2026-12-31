@@ -1108,6 +1108,20 @@ mod tests {
             Err("The vault was locked during this operation. Try again.".into())
         );
 
+        let removed = with_approved_accounts(
+            &state,
+            &ids,
+            || {
+                with_vault_session(&state, |session, _| {
+                    session.accounts.retain(|account| account.id != ids[0]);
+                    Ok(())
+                })
+            },
+            no_release,
+        );
+        assert_eq!(removed, Err("An account is no longer available.".into()));
+        *state.session.lock().unwrap() = Some(session());
+
         let expired = with_approved_accounts(
             &state,
             &ids,

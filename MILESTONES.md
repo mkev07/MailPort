@@ -130,8 +130,8 @@ the compact chooser review, remain open. See the [interaction spec](docs/connect
 - [ ] **04E · Lead · Consent · After 04C + 04D** — Enforce the displayed selection in Rust, revalidate after macOS authentication, and invalidate stale approvals. A missing biometric uses only an approved OS fallback. A changed or locked session requires fresh review.
   - A desktop Rust test now exercises the production approval guard. An
     unchanged selection can proceed. Declining approval, changing a selected
-    credential, locking and reopening Vault, or allowing the session to
-    expire during approval prevents release. Live authentication and
+    credential, deleting a selected account, locking and reopening Vault,
+    or allowing the session to expire during approval prevents release. Live authentication and
     changed-peer transport coverage remain open.
 - [ ] **04F · Terra · Results · After 04E** — Reconcile ordered per-account results, preserve successes on retry and restore focus. Show **Saved**, **Needs sign-in**, **Failed** or **Status unknown**. Reserve **Connected** for explicit server evidence. Never claim delivery from a save.
   - Verified Connect receipts now retain ordered per-account uncertainty
@@ -354,6 +354,13 @@ recipient storage. A model review cannot replace an independent security audit.
     matched all eight Vault notices and passed all 45 desktop tests,
     including the approval guard's idle-expiry case. The new Mailspring
     framework notices were verified in a separate local signed build.
+  - All 17 checks passed on `58db32f`. The updated deployment target
+    and archive verification are recorded in the
+    [Mac release validation guide](docs/validation/macos-release.md#current-walkthrough-pair).
+  - All 17 checks passed on `8d1fda8`. The
+    [macOS recovery job](https://github.com/mkev07/MailPort/actions/runs/53036769334/job/164226222694)
+    compiled the native verifier and checked its macOS 13.5 deployment target.
+    Runtime acceptance on that OS version remains open.
   - On `f3d3dca`, the [hosted Linux job](https://github.com/mkev07/MailPort/actions/runs/52987216022/job/164080109210)
     observed the AppImage open a visible Vault window from a live FUSE mount
     and initialize an isolated profile. The Debian and AppImage launch
