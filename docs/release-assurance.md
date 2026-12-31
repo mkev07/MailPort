@@ -104,3 +104,14 @@ For an incident involving a suspect build, preserve private evidence, identify
 affected versions and digests, halt distribution, and verify the replacement
 artifact before issuing an incident notice. The notice should identify who
 needs to act and where to obtain the verified build.
+
+### Local withdrawal rehearsal
+
+A disposable directory served as a mock release index with a Vault archive
+and an unrelated SDK artifact. The exercise identified the affected archive
+by its reported SHA-256, withdrew only that archive from the index,
+preserved the original bytes for private review, and verified the SDK
+artifact remained available. A dummy replacement had a distinct digest.
+The exercise did not use a production distribution channel. Hosted
+withdrawal, private notification delivery and authenticated replacement
+remain open under 10E.

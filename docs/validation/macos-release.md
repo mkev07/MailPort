@@ -58,6 +58,51 @@ The earlier notarized candidate and the local development-signed pair are
 recorded as different artifacts. Verify signing, notarization, Gatekeeper,
 and per-artifact license obligations on the candidate intended for distribution.
 
+### Source inputs for redistribution review
+
+- **Vault.** Retain the exact source revision, root npm and Rust lockfiles,
+  the Tauri build configuration, and the inputs needed to build the bundled
+  frontend. Record Gravatar Quick Editor 0.8.0 and its pinned source listed
+  in the [Vault notices](../../apps/vault/THIRD_PARTY_NOTICES.md#gravatar-quick-editor).
+  npm records that revision as the package's `gitHead`. The upstream
+  [0.8.0 tag](https://github.com/Automattic/gravatar/tree/quick-editor-0.8.0/web/packages/quick-editor)
+  is one commit later and changes only the Quick Editor package manifest
+  from version 0.7.0 to 0.8.0. Include the release tag in the source record.
+- **Mailspring.** Retain upstream revision
+  `0635d327398c8d97255660ae7b0011bf1e3fe4df`, its GPLv3 license and dependency
+  lockfile, the [MailPort patch](../../integrations/mailspring/preview.patch),
+  build and packaging scripts, native verifier source, and the revision of
+  the SDK copied into the preview. Document the sync engine source and build
+  inputs for the exact engine bundled in the candidate.
+- **SDK.** Retain the source revision, root lockfile, browser bundler and
+  [SDK notices](../../packages/sdk/THIRD_PARTY_NOTICES.md) associated with the
+  approved SDK tarball.
+
+The signed development preview's `mailsync` matched the local staging
+executable byte for byte after stripping signatures from temporary copies.
+The signed engine SHA-256 is
+`e9fcffeb76c05feaa57b479b07c4791d3ad54852d83e5c7389aae5144384151a`.
+The pinned Mailspring checkout points to Mailspring-Sync revision
+`8681eae1d217d993e4d4dc7de17ae8b91fc3da49`. That Git pointer identifies the
+expected source. The pinned checkout's postinstall script resolves that
+revision to the [upstream macOS archive](https://mailspring-builds.s3.amazonaws.com/mailsync/8681eae1/osx/mailsync.tar.gz).
+A fresh download had SHA-256
+`b6cb06025fdc6ddc69471759349dc4ad91f0c1c4d7b3be4fb81b3ef0d72c2ec5`.
+Its universal x86_64 and arm64 executable matched the local staging input
+byte for byte. This verifies the upstream artifact chain.
+
+A clean export of the pinned sync-engine source built successfully with
+Xcode 27.3 (27C47), the Release `mailsync` scheme, and universal
+`ARCHS="arm64 x86_64"`. The local executable passed signature verification
+and contained both slices. Its signature-stripped bytes differ from the
+upstream release. This confirms source buildability. The upstream toolchain
+and attestation still need confirmation for a reproducibility claim.
+
+For the approved distribution artifacts, verify that recipients can obtain
+the corresponding source and build instructions. Record clearance for
+third-party branding and artwork separately. The development pair stays
+local while those distribution decisions are open.
+
 On 31 December 2026, a fresh local Apple Silicon debug Vault build passed
 strict recursive signature verification and all eight bundled notices matched
 their source files. The bundle identifier was `org.mailport.vault`, the ad
@@ -108,6 +153,47 @@ development-signed archive at the Developer ID check, and rejected an
 incorrect version on the Developer ID archive. With the expected digest,
 identity, and version, the Developer ID archive reached stapler validation
 and failed because it lacks a ticket.
+
+### Entitlements in the development pair
+
+The archived Vault main executable carries `com.apple.application-identifier`,
+`com.apple.developer.team-identifier`, and `keychain-access-groups`, with the
+app identifier and sole Keychain group scoped to
+`UYVH33TFF7.org.mailport.vault`. It also enables
+`com.apple.security.cs.allow-jit` and
+`com.apple.security.cs.allow-unsigned-executable-memory`.
+
+The paired Mailspring main executable enables
+`com.apple.security.automation.apple-events`, `com.apple.security.cs.allow-jit`,
+`com.apple.security.device.print`, `com.apple.security.network.client`, and
+`com.apple.security.network.server`.
+
+The four Electron helper apps, `mailsync`, and the native Vault verifier
+carry the same five entitlements as the Mailspring main executable. The
+five inspected native Node modules did not report entitlement plists.
+Review the shared signing configuration before distribution, especially
+whether the small Vault verifier needs the inherited Electron entitlements.
+
+These values were extracted from the signed development bundles. Review the
+entitlements of each executable, including helpers, in the intended
+Developer ID distribution artifacts before approving redistribution.
+
+### Current walkthrough Vault
+
+A clean export of `f3d3dca` produced a fresh Apple Development Vault
+paired with the existing signed Mailspring preview. Its archive SHA-256 is
+`292b7dfc17f9b00e4c39bb2e5deedd0df751a7fb9acc1dc300a0d4b870830bb1`.
+After extraction, both embedded code-signing requirements and all eight
+Vault notices verified. This is the local walkthrough candidate with
+the clear-history focus fix. Static verification ran on macOS 27.3 on
+Apple Silicon. Both bundles reported Team ID `UYVH33TFF7`.
+
+| Component | Bundle identifier | Version | CDHash |
+| --- | --- | --- | --- |
+| Vault | `org.mailport.vault` | 0.1.0 | `fc1180eca4a6af528f6c51c87bdf65f2ededdde3` |
+| Mailspring preview | `org.mailport.mailspring-preview` | 1.26.2 | `bc7d9fac10a7f82b8e476777ba311ac87a3b1c74` |
+
+Runtime acceptance and distribution verification remain open.
 
 ## Local manual signed-update policy (proposed)
 

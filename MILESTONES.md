@@ -219,6 +219,9 @@ Keychain. Hardware-backed vault keys are a proposed change.
     desktop Rust tests passed. A disposable DOM fixture with a mocked Vault
     bridge verified the three focus destinations. The full Mac keyboard-only
     walkthrough still needs runtime verification.
+  - A second disposable DOM fixture verified opt-in avatar gating and the
+    initials fallback on a failed lookup. The [Mac walkthrough](docs/mac-preview-walkthrough.md#check-privacy-and-keyboard-access)
+    now includes native keyboard, offline and explicit clipboard checks.
 - [x] **08D · Luna · PrivacyDocs · After 08C** — Reconcile the UI with observed data flows and write privacy, recovery and revocation guidance. Flag any claim that cannot be demonstrated, including blanket zero-knowledge or hardware-backed claims.
   - [Privacy guidance](docs/security.md#privacy-controls) and Security Center
     copy explain history retention, recovery and what provider-side revocation
@@ -307,7 +310,7 @@ recipient storage. A model review cannot replace an independent security audit.
     [Windows synthetic Mailspring recovery job](https://github.com/mkev07/MailPort/actions/runs/52981017698/job/164039920947)
     passed. The downloaded Windows preview installer is an NSIS executable
     with SHA-256 `d2637a156910aa82560f050e1d848d0e5aa676161d0ed3146d7278dfa1d8df9d`.
-    The amd64 Debian preview contains all eight license and notice files.
+    All eight bundled notices in the amd64 Debian preview matched their source files byte for byte.
     The Debian package SHA-256 is `0a9aed5922864885dec781fbe808417267433a9d1db7a8b551cb294165f7775a`
     and the AppImage SHA-256 is `0c2fb0c4f354f04370edd7627866d7fa5af4a9f66efcbaa231e5f41a10a766e1`.
     The [macOS native build](https://github.com/mkev07/MailPort/actions/runs/52981017635/job/164039921300)
@@ -320,6 +323,10 @@ recipient storage. A model review cannot replace an independent security audit.
     [rerun](https://github.com/mkev07/MailPort/actions/runs/52981017635/job/164050058672)
     passed on the same candidate, with seven Rust core tests and the
     Rust/Node interoperability suite. All 17 checks passed for `376f897`.
+  - All 17 checks also passed on `f3d3dca`, which adds the
+    clear-history keyboard focus fix. The final macOS Rust core rerun
+    passed seven tests and the Rust/Node interoperability suite after
+    earlier cancellations caused by hosted ARM64 runner capacity.
 - [ ] **10C · Lead · Assurance · After 10A + 10B + 09D** — Freeze the review revision and scope. Assemble threat model, design decisions, compatibility fixtures, consent and recovery tests, native IPC, webview permissions, storage, updater and client evidence. Resolve internal blockers and list known limitations.
 - [ ] **10D · Independent reviewer + lead · Audit · After 10C + 11B** — Arrange an external review with owner approval. Include the release and update path, both clients and relevant platform boundaries. Record scope, findings, affected builds, fixes, independent retest and remaining risks. Hold general release for unresolved critical or high risks.
 - [ ] **10E · Lead + owner · Assurance · After 10D** — Publish an approved redacted report and remediation summary, verify the reporting channel, and rehearse a compromised-release response. Consider a bounty only with funded triage and a clear scope.

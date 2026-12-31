@@ -40,6 +40,26 @@ The verified path should work without codes when the preview pair matches.
 If a code prompt appears, record which app opened it and stop that run.
 The manual pairing and encrypted file flows are separate test cases.
 
+## Check privacy and keyboard access
+
+1. After a successful synthetic transfer, open Settings and use only the
+   keyboard to reach **Clear history**. Activate it and confirm focus moves to
+   **Cancel**. Cancel and confirm focus returns to **Clear history**.
+   Repeat and clear the history. Check that focus moves to the heading and
+   the empty state survives a relaunch.
+2. On the disposable Mac or VM, disconnect external networking. Unlock
+   Vault, select a test account, and open the Security Center. With automatic
+   photo lookups off, confirm initials show. Enable lookups for an uncached
+   test account and confirm initials remain and the account details are usable.
+   Restore the original network connection after the check.
+3. In the disposable session, place a harmless marker on the system clipboard.
+   Open manual pairing and confirm the request field stays empty. Choose
+   **Paste request code** and confirm the generic invalid-code message.
+   Copy a fresh synthetic request code from the peer, paste explicitly, and
+   verify that the field accepts it. After sender approval, use **Copy
+   transfer code** and paste into the disposable receiver to verify the code.
+   Record the outcomes without recording the clipboard contents.
+
 ## Report and remove
 
 Record Mac and client versions, direction, time to completion, app switches,
